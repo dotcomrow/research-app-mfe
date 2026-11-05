@@ -1,0 +1,127 @@
+import { assertValidModuleManifest, contractFailure } from "@dotcomrow/shell-contract";
+import type { ContractResult, JsonObject, JsonValue, ModuleCommand, ModuleDefinitionV1, ModuleInstance, ModuleManifestV1, ShellRuntimeV1 } from "@dotcomrow/shell-contract";
+import { buildEnv } from "./build-env";
+import { MODULE_KEY, MODULE_VERSION } from "./constants";
+import { contractModuleManifest } from "./manifest";
+import { mountResearchApp, type ResearchAppHandle, type ResearchAppOptions } from "./research-app";
+import type { ResearchView } from "./signal-app";
+
+const views = new Set<ResearchView>(["overview", "opportunities", "signals", "projects", "sources", "reports"]);
+
+function hasCapability(runtime: ShellRuntimeV1, name: string): boolean {
+  return runtime.capabilities.some((capability) => capability.name === name && capability.available !== false);
+}
+
+function resolvedManifest(): ModuleManifestV1 {
+  return {
+    ...contractModuleManifest,
+    identity: {
+      ...contractModuleManifest.identity,
+      version: buildEnv.moduleVersion || MODULE_VERSION,
+      buildId: buildEnv.buildVersion || buildEnv.buildCommit || MODULE_VERSION,
+    },
+  };
+}
+
+function stringProp(props: JsonObject, key: string, fallback: string): string {
+  const value = props[key];
+  return typeof value === "string" && value.trim() ? value.trim() : fallback;
+}
+
+function optionsFor(runtime: ShellRuntimeV1, props: JsonObject): ResearchAppOptions {
+  const requestedView = stringProp(props, "initialView", "overview") as ResearchView;
+  const requestedTheme = stringProp(props, "defaultTheme", "auto");
+  return {
+    initialView: views.has(requestedView) ? requestedView : "overview",
+    defaultTheme: requestedTheme === "light" || requestedTheme === "dark" ? requestedTheme : "auto",
+    userName: stringProp(props, "userName", "Chris Lyons"),
+    workspaceName: stringProp(props, "workspaceName", "Research workspace"),
+    onNotify: hasCapability(runtime, "toasts")
+      ? (message) => {
+          void runtime.services.toasts.show({
+            tone: "info",
+            subject: "Suncoast Signal",
+            body: message,
+            durationMs: 3600,
+            dedupeKey: `research:${message}`,
+          });
+        }
+      : undefined,
+  };
+}
+
+function unsupported(command: ModuleCommand): ContractResult<JsonValue | void> {
+  return contractFailure({ code: "INVALID_INPUT", message: `Unsupported research command: ${command.name}`, retryable: false });
+}
+
+export function createContractModuleDefinition(): ModuleDefinitionV1 {
+  const manifest = resolvedManifest();
+  assertValidModuleManifest(manifest);
+  return {
+    manifest,
+    create({ runtime, props }): ModuleInstance {
+      let currentProps = props;
+      let host: HTMLElement | null = null;
+      let mounted: ResearchAppHandle | null = null;
+      let abortListener: (() => void) | null = null;
+
+      const unmount = () => {
+        if (abortListener) {
+          runtime.signal.removeEventListener("abort", abortListener);
+          abortListener = null;
+        }
+        mounted?.unmount();
+        mounted = null;
+        host = null;
+      };
+
+      const render = () => {
+        if (!host) return;
+        mounted?.unmount();
+        mounted = mountResearchApp(host, optionsFor(runtime, currentProps));
+      };
+
+      return {
+        mount({ element }) {
+          unmount();
+          host = element;
+          runtime.services.navigation.setTitle("Suncoast Signal");
+          render();
+          abortListener = unmount;
+          runtime.signal.addEventListener("abort", abortListener, { once: true });
+        },
+        update(nextProps) {
+          currentProps = nextProps;
+          render();
+        },
+        handleCommand(command) {
+          return unsupported(command);
+        },
+        suspend() {
+          host?.setAttribute("aria-hidden", "true");
+        },
+        resume() {
+          host?.removeAttribute("aria-hidden");
+        },
+        health() {
+          return {
+            status: mounted ? "healthy" : "degraded",
+            message: mounted ? "Research intelligence module is mounted." : "Research intelligence module is not mounted.",
+            details: {
+              moduleKey: MODULE_KEY,
+              contract: "@dotcomrow/shell-contract",
+              contractVersion: runtime.contract.version,
+              migrationMode: "contract-only",
+              dataMode: "prototype-fixtures",
+              styleBoundary: "shadow-dom",
+            },
+          };
+        },
+        unmount,
+      };
+    },
+  };
+}
+
+export const contractModuleDefinition = createContractModuleDefinition();
+export { MODULE_KEY, contractModuleManifest, mountResearchApp };

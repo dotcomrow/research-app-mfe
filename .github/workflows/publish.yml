@@ -1,0 +1,268 @@
+name: Publish
+
+on:
+  workflow_dispatch:
+    inputs:
+      build_mode:
+        description: "Build mode (production/local)"
+        required: false
+        default: "production"
+        type: choice
+        options:
+          - production
+          - local
+      registry_target:
+        description: "Module registry target (preview/production)"
+        required: false
+        default: "preview"
+        type: choice
+        options:
+          - preview
+          - production
+  push:
+    tags:
+      - "v*"
+
+jobs:
+  build-package:
+    runs-on: ubuntu-latest
+    outputs:
+      module_version: ${{ steps.meta.outputs.module_version }}
+      module_channel: ${{ steps.meta.outputs.module_channel }}
+      source_map_version: ${{ steps.meta.outputs.source_map_version }}
+    permissions:
+      contents: write
+      packages: read
+    env:
+      MFE_BUILD_MODE: ${{ inputs.build_mode || 'production' }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd
+
+      - name: Setup Node
+        uses: actions/setup-node@53b83947a5a98c8d113130e565377fae1a50d02f
+        with:
+          node-version: "20"
+          cache: "npm"
+          registry-url: "https://npm.pkg.github.com"
+          scope: "@dotcomrow"
+
+      - name: Install
+        run: npm ci
+        env:
+          NODE_AUTH_TOKEN: ${{ github.token }}
+
+      - name: Resolve Publish Metadata
+        id: meta
+        shell: bash
+        run: |
+          short_sha="${GITHUB_SHA::12}"
+          echo "module_channel=preview" >> "$GITHUB_OUTPUT"
+          echo "source_map_version=sha-${short_sha}" >> "$GITHUB_OUTPUT"
+          if [[ "${GITHUB_REF}" == refs/tags/* ]]; then
+            echo "module_version=${GITHUB_REF_NAME}" >> "$GITHUB_OUTPUT"
+          else
+            echo "module_version=sha-${short_sha}" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Build
+        env:
+          MFE_BUILD_VERSION: ${{ steps.meta.outputs.source_map_version }}
+          MFE_MODULE_VERSION: ${{ steps.meta.outputs.module_version }}
+          MODULE_VERSION: ${{ steps.meta.outputs.module_version }}
+        run: npm run build
+
+      - name: Stage OpenObserve Source Maps
+        env:
+          MODULE_CHANNEL: ${{ steps.meta.outputs.module_channel }}
+          MODULE_VERSION: ${{ steps.meta.outputs.module_version }}
+        run: npm run openobserve:sourcemaps:stage
+
+      - name: Prepare Module Publish Manifest
+        id: registry
+        env:
+          MODULE_VERSION: ${{ steps.meta.outputs.module_version }}
+          MFE_RELEASE_TAG: ${{ github.ref_name }}
+          MFE_RELEASE_SHA: ${{ github.sha }}
+        run: npm run publish:registry
+
+      - name: Upload Build Artifact
+        uses: actions/upload-artifact@bbbca2ddaa5d8feaa63e36b76fdaad77386f024f
+        with:
+          name: mfe-research-intelligence-dist
+          if-no-files-found: warn
+          path: |
+            dist/mfe-research-intelligence.js
+            dist/module.definition.json
+            dist/module.contract.json
+            dist/module.publish.json
+            dist/openobserve-sourcemaps/metadata.json
+            dist/openobserve-sourcemaps/sourcemaps.zip
+            directus/cms-module.seed.json
+            scripts/notify-catalog-service.mjs
+            scripts/upload-openobserve-sourcemaps.mjs
+
+      - name: Create GitHub Release (tag pushes)
+        if: startsWith(github.ref, 'refs/tags/')
+        uses: softprops/action-gh-release@a06a81a03ee405af7f2048a818ed3f03bbf83c7b
+        with:
+          fail_on_unmatched_files: false
+          files: |
+            dist/mfe-research-intelligence.js
+            dist/module.definition.json
+            dist/module.contract.json
+            dist/module.publish.json
+            directus/cms-module.seed.json
+
+  publish-registry:
+    needs:
+      - build-package
+    runs-on: self-hosted
+    permissions:
+      contents: read
+      packages: read
+    env:
+      NODE_AUTH_TOKEN: ${{ github.token }}
+      MODULE_REGISTRY_SERVICE_URL_PROD: ${{ vars.MODULE_REGISTRY_SERVICE_URL_PROD || secrets.MODULE_REGISTRY_SERVICE_URL_PROD }}
+      MODULE_REGISTRY_SERVICE_URL: ${{ vars.MODULE_REGISTRY_SERVICE_URL || secrets.MODULE_REGISTRY_SERVICE_URL }}
+      MODULE_REGISTRY_SERVICE_URL_PREVIEW: ${{ vars.MODULE_REGISTRY_SERVICE_URL_PREVIEW || secrets.MODULE_REGISTRY_SERVICE_URL_PREVIEW }}
+      MODULE_REGISTRY_SERVICE_PUBLISH_PATH: ${{ vars.MODULE_REGISTRY_SERVICE_PUBLISH_PATH || '/v1/modules/publish' }}
+      MODULE_REGISTRY_SERVICE_GOOGLE_SERVICE_ACCOUNT_EMAIL: ${{ secrets.MODULE_REGISTRY_SERVICE_GOOGLE_SERVICE_ACCOUNT_EMAIL }}
+      MODULE_REGISTRY_SERVICE_GOOGLE_SERVICE_ACCOUNT_PRIVATE_KEY: ${{ secrets.MODULE_REGISTRY_SERVICE_GOOGLE_SERVICE_ACCOUNT_PRIVATE_KEY }}
+      MODULE_REGISTRY_SERVICE_GOOGLE_TOKEN_AUDIENCE: ${{ secrets.MODULE_REGISTRY_SERVICE_GOOGLE_TOKEN_AUDIENCE }}
+      MODULE_CHANNEL: ${{ needs['build-package'].outputs.module_channel }}
+      MODULE_VERSION: ${{ needs['build-package'].outputs.module_version }}
+      MFE_BUILD_VERSION: ${{ needs['build-package'].outputs.source_map_version }}
+      MFE_BUILD_MODE: ${{ inputs.build_mode || 'production' }}
+      MFE_MODULE_VERSION: ${{ needs['build-package'].outputs.module_version }}
+      MODULE_REGISTRY_TARGET: ${{ inputs.registry_target || 'preview' }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd
+
+      - name: Setup Node
+        uses: actions/setup-node@53b83947a5a98c8d113130e565377fae1a50d02f
+        with:
+          node-version: "20"
+          cache: "npm"
+          registry-url: "https://npm.pkg.github.com"
+          scope: "@dotcomrow"
+
+      - name: Preflight Runner Tooling
+        shell: bash
+        run: |
+          set -euo pipefail
+
+          if ! command -v node >/dev/null 2>&1; then
+            echo "Required command 'node' is missing on this self-hosted runner."
+            exit 1
+          fi
+
+          if ! command -v npm >/dev/null 2>&1; then
+            echo "Required command 'npm' is missing on this self-hosted runner."
+            exit 1
+          fi
+
+          NODE_MAJOR="$(node -p 'process.versions.node.split(".")[0]')"
+          if [[ "${NODE_MAJOR}" -lt 20 ]]; then
+            echo "Node.js 20+ is required. Found: $(node -v)"
+            exit 1
+          fi
+
+          echo "Runner tooling check passed."
+          echo "Node: $(node -v)"
+          echo "NPM: $(npm -v)"
+
+      - name: Download Build Artifact
+        id: download_artifact
+        continue-on-error: true
+        uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c
+        with:
+          name: mfe-research-intelligence-dist
+          path: .
+
+      - name: Rebuild Artifact Locally (fallback)
+        if: ${{ steps.download_artifact.outcome != 'success' }}
+        env:
+          MODULE_VERSION: ${{ needs['build-package'].outputs.module_version }}
+          MFE_RELEASE_TAG: ${{ github.ref_name }}
+          MFE_RELEASE_SHA: ${{ github.sha }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          echo "Artifact download failed on self-hosted runner; rebuilding package locally."
+          npm ci
+          npm run build
+          npm run openobserve:sourcemaps:stage
+          npm run publish:registry
+
+      - name: Validate Publish Inputs
+        shell: bash
+        run: |
+          set -euo pipefail
+          REQUIRED_FILES=(
+            "dist/mfe-research-intelligence.js"
+            "dist/module.contract.json"
+            "dist/module.publish.json"
+            "dist/openobserve-sourcemaps/sourcemaps.zip"
+            "scripts/notify-catalog-service.mjs"
+          )
+
+          for required_file in "${REQUIRED_FILES[@]}"; do
+            if [[ ! -f "${required_file}" ]]; then
+              echo "Missing required file for publish: ${required_file}"
+              exit 1
+            fi
+          done
+
+      - name: Resolve Module Registry URL
+        id: registry_url
+        shell: bash
+        run: |
+          TARGET="${MODULE_REGISTRY_TARGET:-preview}"
+
+          case "${TARGET}" in
+            preview)
+              TARGET_URL="${MODULE_REGISTRY_SERVICE_URL_PREVIEW:-${MODULE_REGISTRY_SERVICE_URL}}"
+              if [[ -z "${TARGET_URL}" ]]; then
+                echo "Missing MODULE_REGISTRY_SERVICE_URL_PREVIEW (or MODULE_REGISTRY_SERVICE_URL) for preview publish."
+                exit 1
+              fi
+              ;;
+            production)
+              TARGET_URL="${MODULE_REGISTRY_SERVICE_URL_PROD:-${MODULE_REGISTRY_SERVICE_URL}}"
+              if [[ -z "${TARGET_URL}" ]]; then
+                echo "Missing MODULE_REGISTRY_SERVICE_URL_PROD (or MODULE_REGISTRY_SERVICE_URL) for production publish."
+                exit 1
+              fi
+              ;;
+            *)
+              echo "Unsupported MODULE_REGISTRY_TARGET: ${TARGET}. Expected preview or production."
+              exit 1
+              ;;
+          esac
+
+          echo "Resolved ${TARGET} registry URL for publish."
+          echo "registry_target=${TARGET}" >> "$GITHUB_OUTPUT"
+          echo "registry_service_url=${TARGET_URL}" >> "$GITHUB_OUTPUT"
+
+      - name: Notify Module Registry Service
+        if: ${{ steps.registry_url.outputs.registry_service_url != '' }}
+        env:
+          MODULE_REGISTRY_SERVICE_URL: ${{ steps.registry_url.outputs.registry_service_url }}
+          MODULE_REGISTRY_SERVICE_URL_PREVIEW: ${{ steps.registry_url.outputs.registry_service_url }}
+          MODULE_PUBLISH_MANIFEST_PATH: dist/module.publish.json
+        run: node scripts/notify-catalog-service.mjs
+
+      - name: Upload OpenObserve Source Maps
+        env:
+          OPENOBSERVE_SOURCEMAP_ARCHIVE: dist/openobserve-sourcemaps/sourcemaps.zip
+          # Production MFE promotion reuses an already-built SHA, so upload maps for both RUM envs.
+          OPENOBSERVE_SOURCEMAP_ENVS: ${{ vars.OPENOBSERVE_MFE_SOURCEMAP_ENVS || 'preview,production' }}
+          OPENOBSERVE_SOURCEMAP_ORG: ${{ vars.OPENOBSERVE_SOURCEMAP_ORG || 'default' }}
+          OPENOBSERVE_SOURCEMAP_VERSION: ${{ needs['build-package'].outputs.source_map_version }}
+          OPENOBSERVE_SOURCEMAPS_ENABLED: ${{ vars.OPENOBSERVE_MFE_SOURCEMAPS_ENABLED || 'true' }}
+          OPENOBSERVE_SOURCEMAPS_REQUIRED: ${{ vars.OPENOBSERVE_MFE_SOURCEMAPS_REQUIRED || 'false' }}
+          PLATFORM_DEPLOY_EXECUTOR_TOKEN: ${{ secrets.PLATFORM_DEPLOY_EXECUTOR_TOKEN }}
+          PLATFORM_DEPLOY_EXECUTOR_URL: ${{ vars.PLATFORM_DEPLOY_EXECUTOR_URL || 'http://platform-deploy-executor.directus.svc.cluster.local:8080' }}
+        run: npm run openobserve:sourcemaps:upload

@@ -1,0 +1,55 @@
+{
+  "contract_version": "1.5.0",
+  "module_key": "mfe-research-intelligence",
+  "provider": "mfe",
+  "component_type": "mfe.research.intelligence",
+  "module_version": "0.1.0",
+  "kind": "mfe",
+  "display_name": "Suncoast Signal Research",
+  "name": "Suncoast Signal Research",
+  "description": "Generic research and opportunity-intelligence workspace with an initial software opportunity discovery workflow.",
+  "targets": ["web"],
+  "execution": {
+    "mode": "inline",
+    "preload": "visible",
+    "entry": { "web_package": "dist/mfe-research-intelligence.js", "export_name": "contractModuleDefinition" }
+  },
+  "default_props": {
+    "initialView": "overview",
+    "defaultTheme": "auto",
+    "workspaceName": "Research workspace"
+  },
+  "io": {
+    "slots_in": ["main"],
+    "slots_out": [],
+    "props_schema": {
+      "type": "object",
+      "title": "Research Intelligence Module Props",
+      "description": "Presentation defaults for a Suncoast Signal research workspace.",
+      "additionalProperties": false,
+      "properties": {
+        "initialView": {
+          "type": "string",
+          "title": "Initial View",
+          "enum": ["overview", "opportunities", "signals", "projects", "sources", "reports"],
+          "default": "overview"
+        },
+        "defaultTheme": {
+          "type": "string",
+          "title": "Default Theme",
+          "enum": ["auto", "light", "dark"],
+          "default": "auto"
+        },
+        "userName": { "type": "string", "title": "Display Name", "default": "Chris Lyons" },
+        "workspaceName": { "type": "string", "title": "Workspace Name", "default": "Research workspace" }
+      }
+    },
+    "events_out": [],
+    "commands_in": []
+  },
+  "compatibility": {
+    "min_host_contract_version": "1.5.0",
+    "max_host_contract_version_exclusive": "2.0.0",
+    "contract_package": "@dotcomrow/shell-contract"
+  }
+}

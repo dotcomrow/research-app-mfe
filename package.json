@@ -1,0 +1,36 @@
+{
+  "name": "@suncoast/research-app-mfe",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Contract-native Suncoast Signal research and opportunity-intelligence MFE.",
+  "license": "UNLICENSED",
+  "type": "module",
+  "dependencies": {
+    "@dotcomrow/shell-contract": "0.8.0",
+    "react": "^18.3.1",
+    "react-dom": "^18.3.1"
+  },
+  "scripts": {
+    "clean": "rm -rf dist",
+    "clean:dev": "rm -rf dev-dist",
+    "typecheck": "tsc --noEmit",
+    "test": "node --test tests/*.test.mjs",
+    "validate:contract": "node scripts/validate-contract.mjs",
+    "validate:bundle": "node scripts/validate-contract-bundle.mjs",
+    "build:bundle": "node scripts/build.mjs",
+    "build:definition": "node scripts/build-definition.mjs",
+    "build": "npm run clean && npm run typecheck && npm test && npm run validate:contract && npm run build:bundle && npm run build:definition && npm run validate:bundle",
+    "openobserve:sourcemaps:stage": "node scripts/stage-openobserve-sourcemaps.mjs",
+    "openobserve:sourcemaps:upload": "node scripts/upload-openobserve-sourcemaps.mjs",
+    "dev": "npm run clean:dev && node scripts/dev.mjs",
+    "publish:registry": "node scripts/publish-registry.mjs",
+    "notify:catalog": "node scripts/notify-catalog-service.mjs"
+  },
+  "devDependencies": {
+    "@types/react": "^18.3.12",
+    "@types/react-dom": "^18.3.1",
+    "dotenv": "^16.6.1",
+    "esbuild": "^0.28.1",
+    "typescript": "^5.9.2"
+  }
+}

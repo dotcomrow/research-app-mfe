@@ -1,0 +1,92 @@
+{
+  "$schema": "https://raw.githubusercontent.com/dotcomrow/cloudflare-shell-template-app/shell-contract-v0.8.0/packages/shell-contract/schemas/module-manifest.schema.json",
+  "kind": "suncoast.module",
+  "manifestVersion": "1.0",
+  "contract": {
+    "name": "@dotcomrow/shell-contract",
+    "supported": { "minimum": "1.5.0", "maximumExclusive": "2.0.0" }
+  },
+  "identity": {
+    "moduleKey": "mfe-research-intelligence",
+    "displayName": "Suncoast Signal Research",
+    "description": "Research and opportunity-intelligence workspace for evidence-backed market, product, competitor, customer-voice, and trend research.",
+    "version": "0.1.0",
+    "buildId": "resolved-at-build",
+    "provider": "mfe"
+  },
+  "execution": {
+    "mode": "inline",
+    "entry": "./mfe-research-intelligence.js",
+    "exportName": "contractModuleDefinition",
+    "preload": "visible"
+  },
+  "capabilities": [
+    { "name": "auth", "level": "required", "reason": "Protects private research workspaces with shell-owned identity and authorization." },
+    { "name": "navigation", "level": "required", "reason": "Sets the installed application title and participates in shell navigation." },
+    { "name": "device", "level": "optional", "reason": "Adapts the responsive experience to the current PWA device and color scheme." },
+    { "name": "toasts", "level": "optional", "reason": "Presents transient research workflow feedback through the shell-owned toast host." },
+    { "name": "network", "level": "optional", "reason": "Supports deliberate connected and degraded research states." },
+    {
+      "name": "storage",
+      "level": "optional",
+      "reason": "Persists user view preferences and draft research state through shell-owned private storage.",
+      "configuration": { "namespaces": ["research-preferences", "research-drafts"], "sensitivity": "private", "storageOwner": "shell" }
+    },
+    {
+      "name": "http",
+      "level": "optional",
+      "reason": "Provides future access to named research ingestion and evidence APIs without direct browser credentials.",
+      "configuration": { "targets": ["research-intelligence"], "credentialOwner": "shell" }
+    },
+    {
+      "name": "graphql",
+      "level": "optional",
+      "reason": "Provides future typed research workspace and Directus-backed data access through shell-owned transport.",
+      "configuration": { "targets": ["platform-graphql"], "credentialOwner": "shell" }
+    },
+    { "name": "telemetry", "level": "optional", "reason": "Records module lifecycle and interaction diagnostics through the shell." }
+  ],
+  "io": {
+    "propsSchema": { "uri": "./module.definition.json#/io/props_schema" },
+    "eventsOut": [],
+    "commandsIn": []
+  },
+  "offline": {
+    "availableOffline": true,
+    "fallback": "cached-view",
+    "cache": {
+      "classification": "private",
+      "strategy": "network-first",
+      "maxAgeSeconds": 3600,
+      "maxEntries": 5,
+      "varyBy": ["app", "tenant", "user"],
+      "purgeOnSignOut": true
+    },
+    "mutations": {
+      "allowed": false,
+      "safety": "read",
+      "conflictPolicy": "reject",
+      "requiresForeground": false,
+      "requiresConfirmation": false
+    }
+  },
+  "security": {
+    "trust": "first-party",
+    "requiredRoles": ["research_app_user"],
+    "handlesSensitiveData": true
+  },
+  "lifecycle": {
+    "supportsUpdate": true,
+    "supportsSuspend": true,
+    "supportsHydration": false,
+    "unmountTimeoutMs": 5000
+  },
+  "observability": { "namespace": "mfe.research.intelligence", "exposesHealth": true },
+  "metadata": {
+    "bundleGlobal": "ResearchAppMfeBundle",
+    "propsDefinition": "module.definition.json",
+    "migrationMode": "contract-only",
+    "preferredIntegration": "contractModuleDefinition",
+    "prototypeData": true
+  }
+}

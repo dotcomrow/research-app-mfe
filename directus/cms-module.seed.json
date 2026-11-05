@@ -1,0 +1,36 @@
+{
+  "module_key": "mfe-research-intelligence",
+  "name": "Suncoast Signal Research",
+  "description": "Research and opportunity-intelligence MFE for evidence-backed market, product, competitor, customer-voice, and trend research.",
+  "provider": "mfe",
+  "component_type": "mfe.research.intelligence",
+  "status": "draft",
+  "site_key": null,
+  "refresh_target": "both",
+  "props_schema": {
+    "type": "object",
+    "title": "Research Intelligence Module Props",
+    "additionalProperties": false,
+    "properties": {
+      "initialView": {
+        "type": "string",
+        "title": "Initial View",
+        "enum": ["overview", "opportunities", "signals", "projects", "sources", "reports"],
+        "default": "overview"
+      },
+      "defaultTheme": {
+        "type": "string",
+        "title": "Default Theme",
+        "enum": ["auto", "light", "dark"],
+        "default": "auto"
+      },
+      "userName": { "type": "string", "title": "Display Name", "default": "Chris Lyons" },
+      "workspaceName": { "type": "string", "title": "Workspace Name", "default": "Research workspace" }
+    }
+  },
+  "default_props": {
+    "initialView": "overview",
+    "defaultTheme": "auto",
+    "workspaceName": "Research workspace"
+  }
+}
