@@ -12,11 +12,26 @@ export type ResearchAppOptions = {
 
 export type ResearchAppHandle = { unmount(): void };
 
+type SuncoastStyleGlobals = typeof globalThis & {
+  __SUNCOAST_CSP_NONCE__?: string;
+  __webpack_nonce__?: string;
+};
+
+function readStyleNonce(): string {
+  const globals = globalThis as SuncoastStyleGlobals;
+  const nonce = globals.__SUNCOAST_CSP_NONCE__ ?? globals.__webpack_nonce__;
+  return typeof nonce === "string" ? nonce.trim() : "";
+}
+
 export function mountResearchApp(element: HTMLElement, options: ResearchAppOptions = {}): ResearchAppHandle {
   const shadow = element.shadowRoot ?? element.attachShadow({ mode: "open" });
   shadow.replaceChildren();
 
   const style = document.createElement("style");
+  const nonce = readStyleNonce();
+  if (nonce) {
+    style.nonce = nonce;
+  }
   style.textContent = signalStyles;
   const app = document.createElement("div");
   app.id = "suncoast-signal-root";
