@@ -47,7 +47,7 @@
 }
 
 .signal-root, .signal-root * { box-sizing: border-box; }
-.signal-root { margin: 0; min-height: 100dvh; background: var(--bg); color: var(--ink); font-family: var(--font); overflow-x: hidden; isolation: isolate; }
+.signal-root { margin: 0; min-height: 100vh; min-height: 100dvh; position: relative; background: var(--bg); color: var(--ink); font-family: var(--font); overflow: clip; isolation: isolate; }
 .signal-root button, .signal-root input, .signal-root select, .signal-root textarea { font: inherit; }
 .signal-root button { color: inherit; }
 .signal-root button:focus-visible, .signal-root input:focus-visible, .signal-root select:focus-visible, .signal-root textarea:focus-visible { outline: 3px solid rgba(37, 99, 235, .28); outline-offset: 2px; }
@@ -58,12 +58,12 @@
   background-size: 24px 24px;
   mask-image: linear-gradient(to right, transparent, black 12%, black 88%, transparent);
 }
-.ambient { position: fixed; border-radius: 50%; filter: blur(80px); pointer-events: none; opacity: .13; z-index: 0; }
+.ambient { position: absolute; border-radius: 50%; filter: blur(80px); pointer-events: none; opacity: .13; z-index: 0; }
 .ambient-one { width: 520px; height: 520px; background: #2775f6; top: -220px; right: 2%; }
 .ambient-two { width: 420px; height: 420px; background: #12b8bb; bottom: -240px; left: 18%; }
 
-.app-shell { min-height: 100vh; display: grid; grid-template-columns: 268px minmax(0, 1fr); position: relative; z-index: 1; }
-.sidebar { min-height: 100vh; border-right: 1px solid var(--line); background: var(--sidebar); backdrop-filter: blur(24px); padding: 22px 16px 16px; display: flex; flex-direction: column; gap: 22px; position: sticky; top: 0; height: 100vh; z-index: 10; }
+.app-shell { min-height: 100vh; min-height: 100dvh; display: grid; grid-template-columns: 268px minmax(0, 1fr); position: relative; z-index: 1; }
+.sidebar { min-height: 100vh; min-height: 100dvh; border-right: 1px solid var(--line); background: var(--sidebar); backdrop-filter: blur(24px); padding: 22px 16px 16px; display: flex; flex-direction: column; gap: 22px; position: sticky; top: 0; height: 100vh; height: 100dvh; z-index: 10; }
 .brand-row { display: flex; align-items: center; gap: 11px; padding: 0 6px; }
 .brand-mark { width: 39px; height: 39px; border-radius: 12px; display: grid; place-items: center; background: linear-gradient(145deg, #69a4ff, #2563eb 58%, #0ea5a8); box-shadow: 0 8px 22px rgba(37,99,235,.25); flex: 0 0 auto; }
 .brand-mark svg { width: 28px; height: 28px; fill: none; stroke: #fff; stroke-width: 3.4; stroke-linecap: round; }
@@ -99,7 +99,7 @@
 .progress { height: 4px; background: var(--surface-muted); border-radius: 9px; overflow: hidden; }
 .progress span { display: block; height: 100%; border-radius: inherit; background: linear-gradient(90deg, var(--brand), var(--cyan)); }
 .ingest-meta { font-size: 8.5px; color: var(--muted); margin-top: 8px; }
-.sidebar-footer { margin-top: auto; border-top: 1px solid var(--line); padding: 14px 4px 0; display: grid; grid-template-columns: 31px 34px 1fr 29px; align-items: center; gap: 7px; }
+.sidebar-footer { margin-top: auto; border-top: 1px solid var(--line); padding: 14px 4px 0; display: grid; grid-template-columns: 34px 1fr 29px; align-items: center; gap: 7px; }
 .avatar { width: 32px; height: 32px; display: grid; place-items: center; border-radius: 9px; background: var(--brand-soft); color: var(--brand); font-size: 10px; font-weight: 800; }
 .icon-button { display: grid; place-items: center; width: 34px; height: 34px; border: 1px solid transparent; border-radius: 10px; background: transparent; color: var(--muted); cursor: pointer; }
 .icon-button:hover { background: var(--surface-muted); color: var(--ink); border-color: var(--line); }

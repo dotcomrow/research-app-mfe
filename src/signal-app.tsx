@@ -1,11 +1,55 @@
 "use client";
 
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import type { FormEvent, ReactNode } from "react";
 
 export type ResearchView = "overview" | "opportunities" | "signals" | "projects" | "sources" | "reports";
 type View = ResearchView;
-type IconName = "overview" | "spark" | "pulse" | "folder" | "network" | "report" | "close" | "menu" | "search" | "plus" | "moon" | "sun" | "more" | "arrow" | "watch" | "check" | "feature" | "pain" | "strength" | "download" | "external";
+type IconName = "overview" | "spark" | "pulse" | "folder" | "network" | "report" | "close" | "menu" | "search" | "plus" | "more" | "arrow" | "watch" | "check" | "feature" | "pain" | "strength" | "download" | "external";
+type ThemeMode = "auto" | "light" | "dark";
+
+function normalizeThemeMode(value: string | null | undefined): ThemeMode | null {
+  const normalized = (value ?? "").trim().toLowerCase();
+  return normalized === "auto" || normalized === "light" || normalized === "dark" ? normalized : null;
+}
+
+function readShellThemeMode(fallback: ThemeMode): ThemeMode {
+  const liveMode = normalizeThemeMode(document.documentElement.dataset.themeMode);
+  if (liveMode) return liveMode;
+
+  const configuredMode = normalizeThemeMode(document.getElementById("cms-root")?.dataset.themeModeDefault);
+  return configuredMode ?? fallback;
+}
+
+function isDarkTheme(mode: ThemeMode, systemDark: boolean): boolean {
+  return mode === "dark" || (mode === "auto" && systemDark);
+}
+
+function useShellDarkMode(defaultTheme: ThemeMode): boolean {
+  const [dark, setDark] = useState(() => isDarkTheme(
+    readShellThemeMode(defaultTheme),
+    window.matchMedia("(prefers-color-scheme: dark)").matches,
+  ));
+
+  useEffect(() => {
+    const systemDark = window.matchMedia("(prefers-color-scheme: dark)");
+    const syncTheme = () => setDark(isDarkTheme(readShellThemeMode(defaultTheme), systemDark.matches));
+    const observer = new MutationObserver(syncTheme);
+    observer.observe(document.documentElement, {
+      attributes: true,
+      attributeFilter: ["data-theme-mode"],
+    });
+    systemDark.addEventListener("change", syncTheme);
+    syncTheme();
+
+    return () => {
+      observer.disconnect();
+      systemDark.removeEventListener("change", syncTheme);
+    };
+  }, [defaultTheme]);
+
+  return dark;
+}
 
 type Opportunity = {
   id: number;
@@ -65,7 +109,7 @@ const paths: Record<IconName, ReactNode> = {
   network: <><circle cx="6" cy="6" r="3"/><circle cx="18" cy="6" r="3"/><circle cx="12" cy="18" r="3"/><path d="m8.5 7.5 2.5 7M15.5 7.5 13 15M9 6h6"/></>,
   report: <><path d="M5 2h10l4 4v16H5z"/><path d="M14 2v5h5M8 12h8M8 16h8"/></>,
   close: <path d="m5 5 14 14M19 5 5 19"/>, menu: <path d="M4 7h16M4 12h16M4 17h16"/>, search: <><circle cx="11" cy="11" r="7"/><path d="m20 20-4-4"/></>,
-  plus: <path d="M12 5v14M5 12h14"/>, moon: <path d="M20 15.5A8.5 8.5 0 0 1 8.5 4 8.5 8.5 0 1 0 20 15.5Z"/>, sun: <><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/></>, more: <><circle cx="5" cy="12" r="1"/><circle cx="12" cy="12" r="1"/><circle cx="19" cy="12" r="1"/></>,
+  plus: <path d="M12 5v14M5 12h14"/>, more: <><circle cx="5" cy="12" r="1"/><circle cx="12" cy="12" r="1"/><circle cx="19" cy="12" r="1"/></>,
   arrow: <path d="m9 18 6-6-6-6"/>, watch: <path d="M4 4h16v18l-8-5-8 5z"/>, check: <path d="m4 12 5 5L20 6"/>, feature: <path d="m12 3 2.3 5.4L20 10l-4.5 3.8L17 20l-5-3-5 3 1.5-6.2L4 10l5.7-1.6L12 3Z"/>, pain: <path d="M12 3 2 21h20L12 3Zm0 6v5m0 3v.1"/>, strength: <><path d="M8 12V7a2 2 0 0 1 4 0v4-6a2 2 0 0 1 4 0v7-4a2 2 0 0 1 4 0v6c0 5-3 8-8 8H9c-3 0-5-2-6-5l-1-3a2 2 0 0 1 3-2l3 2"/></>, download: <><path d="M12 3v12m-4-4 4 4 4-4"/><path d="M5 20h14"/></>, external: <><path d="M14 4h6v6M20 4l-9 9"/><path d="M18 13v7H4V6h7"/></>,
 };
 
@@ -105,7 +149,7 @@ export function SignalApp({
 }: SignalAppProps) {
   const [view, setView] = useState<View>(initialView);
   const [sidebarOpen, setSidebarOpen] = useState(false);
-  const [dark, setDark] = useState(() => defaultTheme === "dark" || (defaultTheme === "auto" && window.matchMedia("(prefers-color-scheme: dark)").matches));
+  const dark = useShellDarkMode(defaultTheme);
   const [selected, setSelected] = useState<Opportunity | null>(null);
   const [detailTab, setDetailTab] = useState("insights");
   const [researchOpen, setResearchOpen] = useState(false);
@@ -164,7 +208,7 @@ export function SignalApp({
         <div className="sidebar-label">Active project</div>
         <button className="project-switcher" onClick={() => changeView("projects")}><span className="project-glyph">MP</span><span><strong>Mobile productivity</strong><small>12 queries · 14 sources</small></span><Icon name="arrow" /></button>
         <div className="ingest-card"><div className="ingest-head"><span>Ingestion status</span><span className="status live"><u/> Live</span></div><div className="ingest-value"><strong>18,420</strong><span>records today</span></div><div className="progress"><span style={{ width: "76%" }}/></div><div className="ingest-meta"><span>9 of 12 complete</span><span>Next: 14 min</span></div></div>
-        <div className="sidebar-footer"><button className="icon-button" onClick={() => setDark(!dark)} aria-label="Toggle color theme"><Icon name={dark ? "sun" : "moon"}/></button><div className="avatar">{initials}</div><span><strong>{userName}</strong><small>{workspaceName}</small></span><button className="icon-button" aria-label="More account options"><Icon name="more"/></button></div>
+        <div className="sidebar-footer"><div className="avatar">{initials}</div><span><strong>{userName}</strong><small>{workspaceName}</small></span><button className="icon-button" aria-label="More account options"><Icon name="more"/></button></div>
       </aside>
 
       <main className="main-area">
