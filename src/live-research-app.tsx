@@ -347,7 +347,7 @@ export function LiveResearchApp({
       </aside>
 
       <main className="main-area">
-        <header className="topbar"><button className="icon-button mobile-only" onClick={() => setSidebarOpen(true)} aria-label="Open menu"><Icon name="menu"/></button><div className="breadcrumbs"><span>Research</span><i>/</i><strong>{viewLabels[view]}</strong></div><div className="topbar-actions"><span className={`connection-state ${error ? "error" : ""}`}><i/>{error ? "Needs attention" : "Backend connected"}</span><button className="button subtle" disabled={loading} onClick={() => void refresh()}><Icon name="pulse"/>{loading ? "Loading" : "Refresh"}</button></div></header>
+        <header className="topbar"><button className="icon-button mobile-only" onClick={() => setSidebarOpen(true)} aria-label="Open menu"><Icon name="menu"/></button><div className="breadcrumbs"><span>Research</span><i>/</i><strong>{viewLabels[view]}</strong></div><div className="topbar-actions"><span className={`connection-state ${error ? "error" : ""}`}><i/>{error ? "Needs attention" : "Backend connected"}</span><button className="button subtle" disabled={loading} onClick={() => void refresh()}><Icon name="pulse"/>{loading ? "Loading" : "Refresh"}</button></div><div className="shell-control-reserve" aria-hidden="true"/></header>
         <section className="page-content">
           {error && <div className="error-banner"><strong>Research request failed</strong><span>{error}</span><button onClick={() => setError("")} aria-label="Dismiss error"><Icon name="close"/></button></div>}
           {loading && <div className="loading-line"><span/></div>}
@@ -416,7 +416,7 @@ export function LiveResearchApp({
 }
 
 function EmptyProject({ onCreate }: { onCreate: () => void }) {
-  return <div className="onboarding-card"><span className="metric-icon"><Icon name="folder"/></span><div className="section-kicker">Backend connected</div><h1>Create your first research project</h1><p>Projects keep collection tasks, evidence, extracted concepts, feedback classifications, and cited answers together.</p><button className="button primary" onClick={onCreate}><Icon name="plus"/>Create project</button></div>;
+  return <div className="onboarding-card"><span className="metric-icon"><Icon name="folder"/></span><div className="section-kicker">Start with a focused question</div><h1>Create your first research project</h1><p>Projects keep collection tasks, evidence, extracted concepts, feedback classifications, and cited answers together.</p><button className="button primary" onClick={onCreate}><Icon name="plus"/>Create project</button></div>;
 }
 
 function Overview({ project, live, onNewTask, onViewTasks }: { project: Project; live: LiveState; onNewTask: () => void; onViewTasks: () => void }) {
