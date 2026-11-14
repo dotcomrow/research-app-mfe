@@ -1,0 +1,502 @@
+import { useEffect, useMemo, useRef, useState } from "react";
+import type { FormEvent, ReactNode } from "react";
+import type { JsonObject } from "@dotcomrow/shell-contract";
+import type {
+  Artifact,
+  CollectionRun,
+  Concept,
+  Observation,
+  Project,
+  QuestionResult,
+  QuestionSummary,
+  ResearchApiClient,
+  ResearchTask,
+  SourceType,
+  Workspace,
+} from "./research-api";
+import { Icon, type IconName, type ResearchView, type ThemeMode, useShellDarkMode } from "./signal-app";
+
+export type ResearchSelectionStore = {
+  readWorkspaceId(): Promise<string | null>;
+  writeWorkspaceId(value: string): Promise<void>;
+  readProjectId(): Promise<string | null>;
+  writeProjectId(value: string): Promise<void>;
+};
+
+type LiveResearchAppProps = {
+  api: ResearchApiClient;
+  selectionStore?: ResearchSelectionStore;
+  initialView?: ResearchView;
+  defaultTheme?: ThemeMode;
+  userName?: string;
+  workspaceName?: string;
+  onNotify?: (message: string) => void;
+};
+
+type LiveState = {
+  tasks: ResearchTask[];
+  runs: CollectionRun[];
+  artifacts: Artifact[];
+  concepts: Concept[];
+  observations: Observation[];
+  questions: QuestionSummary[];
+};
+
+const emptyLiveState: LiveState = {
+  tasks: [], runs: [], artifacts: [], concepts: [], observations: [], questions: [],
+};
+
+const navigation: Array<[ResearchView, string, IconName]> = [
+  ["overview", "Overview", "overview"],
+  ["projects", "Research projects", "folder"],
+  ["sources", "Collection tasks", "network"],
+  ["signals", "Evidence & signals", "pulse"],
+  ["opportunities", "Findings", "spark"],
+  ["reports", "Research answers", "report"],
+];
+
+const viewLabels: Record<ResearchView, string> = {
+  overview: "Overview",
+  opportunities: "Findings",
+  signals: "Evidence & signals",
+  projects: "Research projects",
+  sources: "Collection tasks",
+  reports: "Research answers",
+};
+
+function toKey(value: string): string {
+  const normalized = value.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "");
+  return (normalized || "research").slice(0, 48);
+}
+
+function numeric(value: number | string | null | undefined): number {
+  const parsed = Number(value ?? 0);
+  return Number.isFinite(parsed) ? parsed : 0;
+}
+
+function formatCount(value: number | string | null | undefined): string {
+  return new Intl.NumberFormat(undefined, { notation: numeric(value) >= 10_000 ? "compact" : "standard" }).format(numeric(value));
+}
+
+function formatTime(value: string | null | undefined): string {
+  if (!value) return "Never";
+  const date = new Date(value);
+  if (Number.isNaN(date.valueOf())) return "Unknown";
+  return new Intl.DateTimeFormat(undefined, { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" }).format(date);
+}
+
+function messageOf(error: unknown): string {
+  return error instanceof Error ? error.message : "The research service could not complete the request.";
+}
+
+function PageHead({ kicker, title, description, action }: { kicker: string; title: string; description: string; action?: ReactNode }) {
+  return <div className="page-head"><div><div className="section-kicker">{kicker}</div><h1>{title}</h1><p>{description}</p></div>{action}</div>;
+}
+
+function Status({ value }: { value: string | null | undefined }) {
+  const normalized = value || "not-run";
+  const live = ["active", "succeeded", "answered", "ready", "configured"].includes(normalized);
+  const warning = ["queued", "running", "retrieving", "answering", "degraded"].includes(normalized);
+  return <span className={`status ${live ? "live" : ""} ${warning ? "warning" : ""}`}><u/>{normalized.replace(/-/g, " ")}</span>;
+}
+
+function Metric({ icon, tone, label, value, note }: { icon: IconName; tone?: string; label: string; value: string; note: ReactNode }) {
+  return <div className="metric-card"><div className="metric-top"><span>{label}</span><span className={`metric-icon ${tone ?? ""}`}><Icon name={icon}/></span></div><div className="metric-value">{value}</div><div className="metric-foot">{note}</div></div>;
+}
+
+export function LiveResearchApp({
+  api,
+  selectionStore,
+  initialView = "overview",
+  defaultTheme = "auto",
+  userName = "Researcher",
+  workspaceName = "Research workspace",
+  onNotify,
+}: LiveResearchAppProps) {
+  const dark = useShellDarkMode(defaultTheme);
+  const initialized = useRef(false);
+  const [view, setView] = useState<ResearchView>(initialView);
+  const [sidebarOpen, setSidebarOpen] = useState(false);
+  const [workspaces, setWorkspaces] = useState<Workspace[]>([]);
+  const [workspaceId, setWorkspaceId] = useState("");
+  const [projects, setProjects] = useState<Project[]>([]);
+  const [projectId, setProjectId] = useState("");
+  const [sourceTypes, setSourceTypes] = useState<SourceType[]>([]);
+  const [live, setLive] = useState<LiveState>(emptyLiveState);
+  const [answer, setAnswer] = useState<QuestionResult | null>(null);
+  const [loading, setLoading] = useState(true);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+  const [workspaceDialog, setWorkspaceDialog] = useState(false);
+  const [projectDialog, setProjectDialog] = useState(false);
+  const [taskDialog, setTaskDialog] = useState(false);
+  const [localToasts, setLocalToasts] = useState<string[]>([]);
+
+  const notify = (message: string) => {
+    if (onNotify) return onNotify(message);
+    setLocalToasts((items) => [...items, message]);
+    window.setTimeout(() => setLocalToasts((items) => items.slice(1)), 2800);
+  };
+
+  const selectedWorkspace = workspaces.find((workspace) => workspace.id === workspaceId) ?? null;
+  const selectedProject = projects.find((project) => project.id === projectId) ?? null;
+
+  const refreshProject = async (nextWorkspaceId = workspaceId, nextProjectId = projectId) => {
+    if (!nextWorkspaceId || !nextProjectId) {
+      setLive(emptyLiveState);
+      return;
+    }
+    const [project, tasks, runs, artifacts, concepts, observations, questions] = await Promise.all([
+      api.getProject(nextWorkspaceId, nextProjectId),
+      api.listTasks(nextWorkspaceId, nextProjectId),
+      api.listRuns(nextWorkspaceId, nextProjectId),
+      api.listArtifacts(nextWorkspaceId, nextProjectId),
+      api.listConcepts(nextWorkspaceId, nextProjectId),
+      api.listObservations(nextWorkspaceId, nextProjectId),
+      api.listQuestions(nextWorkspaceId, nextProjectId),
+    ]);
+    setProjects((items) => items.map((item) => item.id === project.id ? project : item));
+    setLive({ tasks, runs, artifacts, concepts, observations, questions });
+  };
+
+  const loadWorkspace = async (nextWorkspaceId: string, preferredProjectId?: string | null) => {
+    setLoading(true);
+    setError("");
+    try {
+      const [nextProjects, nextSourceTypes] = await Promise.all([
+        api.listProjects(nextWorkspaceId),
+        api.listSourceTypes(nextWorkspaceId),
+      ]);
+      setWorkspaceId(nextWorkspaceId);
+      setProjects(nextProjects);
+      setSourceTypes(nextSourceTypes);
+      await selectionStore?.writeWorkspaceId(nextWorkspaceId);
+      const nextProject = nextProjects.find((item) => item.id === preferredProjectId) ?? nextProjects[0] ?? null;
+      setProjectId(nextProject?.id ?? "");
+      setAnswer(null);
+      if (nextProject) {
+        await selectionStore?.writeProjectId(nextProject.id);
+        await refreshProject(nextWorkspaceId, nextProject.id);
+      } else {
+        setLive(emptyLiveState);
+      }
+    } catch (caught) {
+      setError(messageOf(caught));
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  const bootstrap = async () => {
+    setLoading(true);
+    setError("");
+    try {
+      const available = await api.listWorkspaces();
+      setWorkspaces(available);
+      if (available.length === 0) {
+        setWorkspaceDialog(true);
+        return;
+      }
+      const [storedWorkspace, storedProject] = await Promise.all([
+        selectionStore?.readWorkspaceId() ?? Promise.resolve(null),
+        selectionStore?.readProjectId() ?? Promise.resolve(null),
+      ]);
+      const workspace = available.find((item) => item.id === storedWorkspace) ?? available[0]!;
+      await loadWorkspace(workspace.id, storedProject);
+    } catch (caught) {
+      setError(messageOf(caught));
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  useEffect(() => {
+    if (initialized.current) return;
+    initialized.current = true;
+    void bootstrap();
+  }, []);
+
+  const chooseProject = async (nextProjectId: string) => {
+    setProjectId(nextProjectId);
+    setAnswer(null);
+    await selectionStore?.writeProjectId(nextProjectId);
+    setLoading(true);
+    setError("");
+    try {
+      await refreshProject(workspaceId, nextProjectId);
+    } catch (caught) {
+      setError(messageOf(caught));
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  const refresh = async () => {
+    setLoading(true);
+    setError("");
+    try {
+      const nextProjects = await api.listProjects(workspaceId);
+      setProjects(nextProjects);
+      await refreshProject();
+      notify("Research data refreshed");
+    } catch (caught) {
+      setError(messageOf(caught));
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  const runTask = async (task: ResearchTask) => {
+    if (!selectedProject) return;
+    setBusy(true);
+    setError("");
+    try {
+      await api.runTask(workspaceId, selectedProject.id, task.task_id);
+      notify(`${task.name} queued`);
+      window.setTimeout(() => void refreshProject().catch((caught) => setError(messageOf(caught))), 1800);
+      window.setTimeout(() => void refreshProject().catch(() => undefined), 6000);
+    } catch (caught) {
+      setError(messageOf(caught));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const toggleTask = async (task: ResearchTask) => {
+    if (!selectedProject) return;
+    setBusy(true);
+    try {
+      await api.updateTask(workspaceId, selectedProject.id, task.task_id, {
+        status: task.status === "active" ? "paused" : "active",
+      });
+      await refreshProject();
+      notify(task.status === "active" ? "Task paused" : "Task activated");
+    } catch (caught) {
+      setError(messageOf(caught));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const ask = async (question: string) => {
+    if (!selectedProject) return;
+    setBusy(true);
+    setError("");
+    try {
+      const queued = await api.askQuestion(workspaceId, selectedProject.id, question);
+      notify("Research question queued");
+      for (let attempt = 0; attempt < 30; attempt += 1) {
+        await new Promise((resolve) => window.setTimeout(resolve, attempt === 0 ? 800 : 1600));
+        const result = await api.getQuestion(workspaceId, queued.questionId);
+        if (["answered", "failed"].includes(result.question.status)) {
+          setAnswer(result);
+          await refreshProject();
+          setBusy(false);
+          return;
+        }
+      }
+      await refreshProject();
+      notify("The answer is still processing; refresh shortly.");
+    } catch (caught) {
+      setError(messageOf(caught));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const openQuestion = async (questionId: string) => {
+    setBusy(true);
+    try {
+      setAnswer(await api.getQuestion(workspaceId, questionId));
+    } catch (caught) {
+      setError(messageOf(caught));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const initials = userName.split(/\s+/).filter(Boolean).slice(0, 2).map((part) => part[0]).join("").toUpperCase() || "SS";
+  const latestRun = live.runs[0] ?? null;
+
+  return <div className="signal-root" data-theme={dark ? "dark" : "light"}>
+    <div className="ambient ambient-one"/><div className="ambient ambient-two"/>
+    <div className="app-shell">
+      <aside className={`sidebar ${sidebarOpen ? "open" : ""}`}>
+        <div className="brand-row">
+          <div className="brand-mark" aria-hidden="true"><svg viewBox="0 0 42 42"><path d="M31 11c-5.5-3.1-13.8-2.5-17 1.2-3.8 4.4-.8 8.3 5 8.9l7.8 1c4.6.6 5.1 4.4 2.2 6.5-4.3 3-11.6 1.6-15.2-2.5"/></svg></div>
+          <div><div className="brand-name">Suncoast Signal</div><div className="eyebrow">Live research workspace</div></div>
+          <button className="icon-button mobile-only" onClick={() => setSidebarOpen(false)} aria-label="Close menu"><Icon name="close"/></button>
+        </div>
+        <nav className="nav-stack" aria-label="Primary navigation">
+          {navigation.map(([key, label, icon]) => <button className={`nav-item ${view === key ? "active" : ""}`} onClick={() => { setView(key); setSidebarOpen(false); }} key={key}><Icon name={icon}/><span>{label}</span>{key === "sources" && live.tasks.length > 0 ? <b>{live.tasks.length}</b> : key === "signals" && live.artifacts.length > 0 ? <i>{live.artifacts.length}</i> : null}</button>)}
+        </nav>
+        <div className="sidebar-actions">
+          <button className="button primary sidebar-new-research" onClick={() => selectedProject ? setTaskDialog(true) : setProjectDialog(true)}><Icon name="plus"/>{selectedProject ? "New task" : "New project"}</button>
+          <button className="button sidebar-search" onClick={() => void refresh()} aria-label="Refresh research" title="Refresh research"><Icon name="pulse"/></button>
+        </div>
+        <div className="sidebar-label">Workspace</div>
+        <select className="sidebar-select" value={workspaceId} onChange={(event) => void loadWorkspace(event.target.value)} aria-label="Research workspace">
+          {workspaces.map((workspace) => <option value={workspace.id} key={workspace.id}>{workspace.name}</option>)}
+        </select>
+        <div className="sidebar-label">Active project</div>
+        {projects.length > 0 ? <select className="sidebar-select" value={projectId} onChange={(event) => void chooseProject(event.target.value)} aria-label="Active research project">
+          {projects.map((project) => <option value={project.id} key={project.id}>{project.name}</option>)}
+        </select> : <button className="project-switcher" onClick={() => setProjectDialog(true)}><span className="project-glyph">+</span><span><strong>Create your first project</strong><small>Define a research question</small></span><Icon name="arrow"/></button>}
+        <div className="ingest-card"><div className="ingest-head"><span>Latest collection</span>{latestRun ? <Status value={latestRun.status}/> : <Status value="not-run"/>}</div><div className="ingest-value"><strong>{formatCount(selectedProject?.artifact_count)}</strong><span>collected artifacts</span></div><div className="progress"><span style={{ width: `${Math.min(100, live.tasks.length === 0 ? 0 : (live.tasks.filter((task) => task.latest_run_status === "succeeded").length / live.tasks.length) * 100)}%` }}/></div><div className="ingest-meta"><span>{live.tasks.length} tasks</span><span>{latestRun ? formatTime(latestRun.requested_at) : "Ready"}</span></div></div>
+        <div className="sidebar-footer"><div className="avatar">{initials}</div><span><strong>{userName}</strong><small>{selectedWorkspace?.name ?? workspaceName}</small></span></div>
+      </aside>
+
+      <main className="main-area">
+        <header className="topbar"><button className="icon-button mobile-only" onClick={() => setSidebarOpen(true)} aria-label="Open menu"><Icon name="menu"/></button><div className="breadcrumbs"><span>Research</span><i>/</i><strong>{viewLabels[view]}</strong></div><div className="topbar-actions"><span className={`connection-state ${error ? "error" : ""}`}><i/>{error ? "Needs attention" : "Backend connected"}</span><button className="button subtle" disabled={loading} onClick={() => void refresh()}><Icon name="pulse"/>{loading ? "Loading" : "Refresh"}</button></div></header>
+        <section className="page-content">
+          {error && <div className="error-banner"><strong>Research request failed</strong><span>{error}</span><button onClick={() => setError("")} aria-label="Dismiss error"><Icon name="close"/></button></div>}
+          {loading && <div className="loading-line"><span/></div>}
+          {!selectedProject && !loading ? <EmptyProject onCreate={() => setProjectDialog(true)}/> : null}
+          {selectedProject && view === "overview" ? <Overview project={selectedProject} live={live} onNewTask={() => setTaskDialog(true)} onViewTasks={() => setView("sources")}/> : null}
+          {view === "projects" ? <Projects projects={projects} selectedId={projectId} onSelect={(id) => void chooseProject(id)} onCreate={() => setProjectDialog(true)}/> : null}
+          {selectedProject && view === "sources" ? <Tasks tasks={live.tasks} runs={live.runs} busy={busy} onCreate={() => setTaskDialog(true)} onRun={(task) => void runTask(task)} onToggle={(task) => void toggleTask(task)}/> : null}
+          {selectedProject && view === "signals" ? <Evidence artifacts={live.artifacts} concepts={live.concepts}/> : null}
+          {selectedProject && view === "opportunities" ? <Findings observations={live.observations}/> : null}
+          {selectedProject && view === "reports" ? <Answers questions={live.questions} active={answer} busy={busy} onAsk={(question) => void ask(question)} onOpen={(id) => void openQuestion(id)}/> : null}
+        </section>
+      </main>
+    </div>
+
+    {workspaceDialog && <WorkspaceDialog busy={busy} onSubmit={async (name) => {
+      setBusy(true); setError("");
+      try {
+        const workspace = await api.createWorkspace({ workspaceKey: `${toKey(name)}-${Date.now().toString(36).slice(-5)}`, name });
+        const next = await api.listWorkspaces();
+        setWorkspaces(next);
+        setWorkspaceDialog(false);
+        await loadWorkspace(workspace.id);
+        setProjectDialog(true);
+        notify("Workspace created");
+      } catch (caught) { setError(messageOf(caught)); } finally { setBusy(false); }
+    }}/>} 
+    {projectDialog && workspaceId && <ProjectDialog busy={busy} onClose={() => setProjectDialog(false)} onSubmit={async (input) => {
+      setBusy(true); setError("");
+      try {
+        const project = await api.createProject(workspaceId, { ...input, projectKey: `${toKey(input.name)}-${Date.now().toString(36).slice(-5)}` });
+        const next = await api.listProjects(workspaceId);
+        setProjects(next);
+        setProjectDialog(false);
+        await chooseProject(project.id);
+        setTaskDialog(true);
+        notify("Project created");
+      } catch (caught) { setError(messageOf(caught)); } finally { setBusy(false); }
+    }}/>} 
+    {taskDialog && selectedProject && <TaskDialog sourceTypes={sourceTypes.filter((source) => source.connector_available)} busy={busy} onClose={() => setTaskDialog(false)} onSubmit={async (input) => {
+      setBusy(true); setError("");
+      try {
+        const suffix = Date.now().toString(36).slice(-6);
+        const urls = input.value.split(/\r?\n/).map((value) => value.trim()).filter(Boolean);
+        const manual = input.sourceTypeKey === "manual-note";
+        const created = await api.createTask(workspaceId, selectedProject.id, {
+          sourceTypeKey: input.sourceTypeKey,
+          connectionKey: `${toKey(input.name)}-${suffix}`,
+          name: input.name,
+          configuration: manual ? {} : { url: urls[0] },
+          queryKey: `${toKey(input.name)}-${suffix}`,
+          queryText: manual ? input.value : urls[0],
+          queryDefinition: manual ? { title: input.name, content: input.value } : { title: input.name, urls },
+          scheduleType: input.scheduleType,
+          scheduleExpression: input.scheduleType === "manual" ? undefined : input.scheduleExpression,
+          scheduleTimezone: Intl.DateTimeFormat().resolvedOptions().timeZone || "UTC",
+        } as JsonObject);
+        setTaskDialog(false);
+        await refreshProject();
+        if (input.runNow) await api.runTask(workspaceId, selectedProject.id, created.collectionSpec.id);
+        notify(input.runNow ? "Task created and queued" : "Task created");
+        if (input.runNow) window.setTimeout(() => void refreshProject().catch(() => undefined), 2200);
+      } catch (caught) { setError(messageOf(caught)); } finally { setBusy(false); }
+    }}/>} 
+    <div className="toast-region" aria-live="polite">{localToasts.map((toast, index) => <div className="toast" key={`${toast}-${index}`}><Icon name="check"/><span>{toast}</span></div>)}</div>
+  </div>;
+}
+
+function EmptyProject({ onCreate }: { onCreate: () => void }) {
+  return <div className="onboarding-card"><span className="metric-icon"><Icon name="folder"/></span><div className="section-kicker">Backend connected</div><h1>Create your first research project</h1><p>Projects keep collection tasks, evidence, extracted concepts, feedback classifications, and cited answers together.</p><button className="button primary" onClick={onCreate}><Icon name="plus"/>Create project</button></div>;
+}
+
+function Overview({ project, live, onNewTask, onViewTasks }: { project: Project; live: LiveState; onNewTask: () => void; onViewTasks: () => void }) {
+  const successful = live.runs.filter((run) => run.status === "succeeded").length;
+  return <>
+    <PageHead kicker={`${project.name} · ${project.status}`} title={project.research_question || "What should we investigate next?"} description={project.description || "Configure public sources or research notes, run collection, and inspect evidence-backed signals."} action={<button className="button primary" onClick={onNewTask}><Icon name="plus"/>New collection task</button>}/>
+    <div className="metrics-grid">
+      <Metric icon="network" label="Collection tasks" value={formatCount(live.tasks.length)} note={<>{successful} successful runs</>}/>
+      <Metric icon="report" tone="cyan" label="Artifacts" value={formatCount(project.artifact_count)} note={<>Immutable source records</>}/>
+      <Metric icon="pulse" tone="amber" label="Concept signals" value={formatCount(live.concepts.length)} note={<>Ranked by mentions and sources</>}/>
+      <Metric icon="spark" tone="green" label="Findings" value={formatCount(project.observation_count)} note={<>Complaints, requests, and strengths</>}/>
+    </div>
+    <div className="dashboard-grid">
+      <section className="panel"><div className="panel-head"><div><h2>Recent collection activity</h2><p>The newest runs across this project.</p></div><button className="text-link" onClick={onViewTasks}>Manage tasks →</button></div><RunList runs={live.runs.slice(0, 7)}/></section>
+      <div className="side-stack"><section className="panel"><div className="panel-head"><div><h2>Top concepts</h2><p>Current evidence frequency.</p></div></div><ConceptList concepts={live.concepts.slice(0, 8)}/></section><section className="panel"><div className="panel-head"><div><h2>Latest evidence</h2><p>Recently processed source material.</p></div></div><ArtifactList artifacts={live.artifacts.slice(0, 4)}/></section></div>
+    </div>
+  </>;
+}
+
+function Projects({ projects, selectedId, onSelect, onCreate }: { projects: Project[]; selectedId: string; onSelect: (id: string) => void; onCreate: () => void }) {
+  return <><PageHead kicker="Saved research" title="Projects keep questions, tasks, and evidence together." description="Use the same workspace for software opportunities, market intelligence, customer voice, competitor research, or future domain packs." action={<button className="button primary" onClick={onCreate}><Icon name="plus"/>New project</button>}/><div className="project-grid">{projects.map((project) => <button className={`project-card project-card-button ${project.id === selectedId ? "selected" : ""}`} onClick={() => onSelect(project.id)} key={project.id}><div className="source-card-head"><span className="project-color"/><Status value={project.status}/></div><h3>{project.name}</h3><p>{project.description || project.research_question || "No project description yet."}</p><div className="project-meta"><div className="mini-stat"><strong>{formatCount(project.task_count)}</strong><span>TASKS</span></div><div className="mini-stat"><strong>{formatCount(project.artifact_count)}</strong><span>ARTIFACTS</span></div><div className="mini-stat"><strong>{formatCount(project.observation_count)}</strong><span>FINDINGS</span></div></div><div className="card-meta"><span>Updated {formatTime(project.updated_at)}</span><span className="text-link">Open →</span></div></button>)}</div></>;
+}
+
+function Tasks({ tasks, runs, busy, onCreate, onRun, onToggle }: { tasks: ResearchTask[]; runs: CollectionRun[]; busy: boolean; onCreate: () => void; onRun: (task: ResearchTask) => void; onToggle: (task: ResearchTask) => void }) {
+  return <><PageHead kicker="Collection control" title="Define what to collect, where to look, and when to run." description="Each task combines a generic source connection, a query definition, and a manual, interval, or cron schedule." action={<button className="button primary" onClick={onCreate}><Icon name="plus"/>New task</button>}/>{tasks.length === 0 ? <div className="empty-state panel"><strong>No collection tasks yet</strong>Create a manual note or public URL task to exercise the complete research pipeline.</div> : <div className="task-grid">{tasks.map((task) => <section className="task-card" key={task.task_id}><div className="task-card-head"><div><span className="tag blue">{task.source_type_key}</span><h3>{task.name}</h3></div><Status value={task.latest_run_status || task.status}/></div><p className="task-query">{task.query_text || "Structured query configuration"}</p><div className="task-meta"><span>Schedule<strong>{task.schedule_type}{task.schedule_expression ? ` · ${task.schedule_expression}` : ""}</strong></span><span>Artifacts<strong>{formatCount(task.latest_artifacts_created)}</strong></span><span>Last run<strong>{formatTime(task.latest_run_requested_at)}</strong></span></div>{task.latest_error_summary ? <div className="inline-error">{task.latest_error_summary}</div> : null}<div className="form-actions"><button className="button subtle" disabled={busy} onClick={() => onToggle(task)}>{task.status === "active" ? "Pause" : "Activate"}</button><button className="button primary" disabled={busy || task.status !== "active"} onClick={() => onRun(task)}><Icon name="pulse"/>Run now</button></div></section>)}</div>}<section className="panel runs-panel"><div className="panel-head"><div><h2>Run history</h2><p>Collection outcomes and artifact counts.</p></div></div><RunList runs={runs}/></section></>;
+}
+
+function RunList({ runs }: { runs: CollectionRun[] }) {
+  if (runs.length === 0) return <div className="empty-state"><strong>No runs yet</strong>Run a collection task to create the first artifact.</div>;
+  return <div className="run-list">{runs.map((run) => <div className="run-row" key={run.id}><span><strong>{run.task_name}</strong><small>{run.source_type_key} · {formatTime(run.requested_at)}</small></span><span>{formatCount(run.records_seen)} seen</span><span>{formatCount(run.artifacts_created)} created</span><Status value={run.status}/></div>)}</div>;
+}
+
+function Evidence({ artifacts, concepts }: { artifacts: Artifact[]; concepts: Concept[] }) {
+  return <><PageHead kicker="Processed evidence" title="Trace every signal back to collected source material." description="Artifacts are immutable captures. Processing adds summaries, concepts, classifications, and optional local embeddings."/><div className="dashboard-grid"><section className="panel"><div className="panel-head"><div><h2>Collected artifacts</h2><p>Latest source records and processing state.</p></div></div><ArtifactList artifacts={artifacts}/></section><section className="panel"><div className="panel-head"><div><h2>Concept frequency</h2><p>Terms appearing across evidence.</p></div></div><ConceptList concepts={concepts}/></section></div></>;
+}
+
+function ArtifactList({ artifacts }: { artifacts: Artifact[] }) {
+  if (artifacts.length === 0) return <div className="empty-state"><strong>No evidence collected</strong>Create and run a task to populate this view.</div>;
+  return <div className="artifact-list">{artifacts.map((artifact) => <article className="artifact-row" key={artifact.id}><div className="artifact-head"><span className="tag blue">{artifact.source_type_key}</span><Status value={artifact.processing_status || (artifact.summary_text ? "ready" : "queued")}/></div><h3>{artifact.title || "Untitled source"}</h3><p>{artifact.summary_text || artifact.processing_error || "Processing has not produced a summary yet."}</p><div className="card-meta"><span>{artifact.source_name} · {formatTime(artifact.captured_at)}</span>{artifact.canonical_url ? <a className="text-link" href={artifact.canonical_url} target="_blank" rel="noreferrer">Source ↗</a> : null}</div></article>)}</div>;
+}
+
+function ConceptList({ concepts }: { concepts: Concept[] }) {
+  if (concepts.length === 0) return <div className="empty-state"><strong>No concepts yet</strong>Concepts appear after an artifact is processed.</div>;
+  return <div className="concept-list">{concepts.map((concept) => <div className="concept-row" key={`${concept.entity_id}-${concept.window_end}`}><span><strong>{concept.display_name}</strong><small>{formatCount(concept.artifact_count)} artifacts · {formatCount(concept.distinct_source_count)} sources</small></span><span className="concept-count">{formatCount(concept.mention_count)}</span></div>)}</div>;
+}
+
+function Findings({ observations }: { observations: Observation[] }) {
+  const grouped = useMemo(() => {
+    const result = new Map<string, Observation[]>();
+    for (const item of observations) result.set(item.observation_type, [...(result.get(item.observation_type) ?? []), item]);
+    return [...result.entries()];
+  }, [observations]);
+  return <><PageHead kicker="Evidence-derived findings" title="See complaints, feature requests, strengths, and workarounds." description="These are processing observations, not invented opportunity scores. Each item retains a path to its supporting artifact."/>{grouped.length === 0 ? <div className="empty-state panel"><strong>No findings yet</strong>Run a task containing complaint, request, strength, or workaround language.</div> : <div className="finding-columns">{grouped.map(([type, items]) => <section className="panel" key={type}><div className="panel-head"><div><h2>{type.replace(/-/g, " ")}</h2><p>{items.length} observations</p></div></div><div className="insight-list finding-list">{items.map((item) => <div className="insight" key={item.id}><span className={`insight-icon ${item.polarity === "negative" ? "negative" : item.polarity === "positive" ? "positive" : ""}`}><Icon name={type === "complaint" ? "pain" : type === "strength" ? "strength" : "feature"}/></span><span><strong>{item.entity_name || item.label || type}</strong><p>{item.value_text || "Classified evidence"}</p><small>{item.artifact_title || "Source artifact"} · confidence {Math.round(numeric(item.confidence) * 100)}%</small></span>{item.canonical_url ? <a className="text-link" href={item.canonical_url} target="_blank" rel="noreferrer">↗</a> : null}</div>)}</div></section>)}</div>}</>;
+}
+
+function Answers({ questions, active, busy, onAsk, onOpen }: { questions: QuestionSummary[]; active: QuestionResult | null; busy: boolean; onAsk: (question: string) => void; onOpen: (id: string) => void }) {
+  const [question, setQuestion] = useState("");
+  const submit = (event: FormEvent) => { event.preventDefault(); const value = question.trim(); if (value) { onAsk(value); setQuestion(""); } };
+  return <><PageHead kicker="Evidence-grounded research" title="Ask the collected evidence a focused question." description="Answers are retrieved from this project’s evidence and preserve citations. Insufficient evidence should produce an explicit limitation."/><div className="answer-layout"><section className="panel"><form className="question-form" onSubmit={submit}><label htmlFor="research-question-live">QUESTION</label><textarea id="research-question-live" className="form-control" value={question} onChange={(event) => setQuestion(event.target.value)} placeholder="What complaints and requested features recur most often?" required/><div className="form-actions"><button className="button primary" disabled={busy || question.trim().length < 3}><Icon name="spark"/>{busy ? "Researching…" : "Ask evidence"}</button></div></form><div className="panel-head"><div><h2>Question history</h2><p>Open an answer to inspect citations.</p></div></div><div className="question-list">{questions.length === 0 ? <div className="empty-state"><strong>No questions yet</strong>Ask after collecting at least one artifact.</div> : questions.map((item) => <button className="question-row" onClick={() => onOpen(item.id)} key={item.id}><span><strong>{item.question_text}</strong><small>{formatTime(item.created_at)}</small></span><Status value={item.status}/></button>)}</div></section><section className="panel answer-panel"><div className="panel-head"><div><h2>Answer</h2><p>Generated only from retrieved evidence.</p></div></div>{active?.answer ? <div className="answer-body"><p className="answer-text">{active.answer.answer_text}</p><div className="section-kicker">Citations</div>{active.citations.map((citation) => <div className="evidence-quote" key={`${citation.evidence_item_id}-${citation.ordinal}`}><p><strong>[{citation.ordinal}]</strong> {citation.excerpt || citation.claim_text || "Supporting evidence"}</p><span>{citation.artifact_title || "Source artifact"}{citation.canonical_url ? <> · <a href={citation.canonical_url} target="_blank" rel="noreferrer">Open source ↗</a></> : null}</span></div>)}</div> : <div className="empty-state"><strong>Select or ask a question</strong>The cited answer will appear here.</div>}</section></div></>;
+}
+
+function WorkspaceDialog({ busy, onSubmit }: { busy: boolean; onSubmit: (name: string) => void }) {
+  const [name, setName] = useState("Suncoast Research");
+  return <div className="modal-layer"><section className="research-dialog modal-open" role="dialog" aria-modal="true" aria-label="Create research workspace"><div className="modal-head"><div><h2>Create your research workspace</h2><p>This private workspace owns projects, tasks, evidence, and answers.</p></div></div><form className="form-body" onSubmit={(event) => { event.preventDefault(); if (name.trim()) onSubmit(name.trim()); }}><div className="form-row"><label htmlFor="workspace-name">WORKSPACE NAME</label><input id="workspace-name" className="form-control" value={name} onChange={(event) => setName(event.target.value)} required autoFocus/></div><div className="form-actions"><button className="button primary" disabled={busy}>{busy ? "Creating…" : "Create workspace"}</button></div></form></section></div>;
+}
+
+function ProjectDialog({ busy, onClose, onSubmit }: { busy: boolean; onClose: () => void; onSubmit: (input: { name: string; description?: string; researchQuestion?: string }) => void }) {
+  const [name, setName] = useState("");
+  const [description, setDescription] = useState("");
+  const [researchQuestion, setResearchQuestion] = useState("");
+  return <div className="modal-layer" onMouseDown={(event) => event.target === event.currentTarget && onClose()}><section className="research-dialog modal-open" role="dialog" aria-modal="true" aria-label="Create research project"><div className="modal-head"><div><h2>Start a research project</h2><p>Define the decision or market question this project should support.</p></div><button className="icon-button" onClick={onClose} aria-label="Close"><Icon name="close"/></button></div><form className="form-body" onSubmit={(event) => { event.preventDefault(); if (name.trim()) onSubmit({ name: name.trim(), description: description.trim() || undefined, researchQuestion: researchQuestion.trim() || undefined }); }}><div className="form-row"><label htmlFor="project-name-live">PROJECT NAME</label><input id="project-name-live" className="form-control" value={name} onChange={(event) => setName(event.target.value)} placeholder="App opportunity scout" required autoFocus/></div><div className="form-row"><label htmlFor="project-description-live">DESCRIPTION</label><textarea id="project-description-live" className="form-control" value={description} onChange={(event) => setDescription(event.target.value)} placeholder="Find repeated product pain and unmet demand."/></div><div className="form-row"><label htmlFor="project-question-live">PRIMARY RESEARCH QUESTION</label><textarea id="project-question-live" className="form-control" value={researchQuestion} onChange={(event) => setResearchQuestion(event.target.value)} placeholder="Where are users showing repeated pain, active workarounds, and willingness to pay?"/></div><div className="form-actions"><button type="button" className="button subtle" onClick={onClose}>Cancel</button><button className="button primary" disabled={busy}><Icon name="plus"/>{busy ? "Creating…" : "Create project"}</button></div></form></section></div>;
+}
+
+function TaskDialog({ sourceTypes, busy, onClose, onSubmit }: { sourceTypes: SourceType[]; busy: boolean; onClose: () => void; onSubmit: (input: { name: string; sourceTypeKey: string; value: string; scheduleType: string; scheduleExpression: string; runNow: boolean }) => void }) {
+  const [name, setName] = useState("");
+  const [sourceTypeKey, setSourceTypeKey] = useState(sourceTypes.find((source) => source.source_type_key === "manual-note")?.source_type_key || sourceTypes[0]?.source_type_key || "manual-note");
+  const [value, setValue] = useState("");
+  const [scheduleType, setScheduleType] = useState("manual");
+  const [scheduleExpression, setScheduleExpression] = useState("6h");
+  const [runNow, setRunNow] = useState(true);
+  const manual = sourceTypeKey === "manual-note";
+  return <div className="modal-layer" onMouseDown={(event) => event.target === event.currentTarget && onClose()}><section className="research-dialog modal-open task-dialog" role="dialog" aria-modal="true" aria-label="Create collection task"><div className="modal-head"><div><h2>Create a collection task</h2><p>Start with a manual note for a deterministic smoke test, or collect public URLs.</p></div><button className="icon-button" onClick={onClose} aria-label="Close"><Icon name="close"/></button></div><form className="form-body" onSubmit={(event) => { event.preventDefault(); if (name.trim() && value.trim()) onSubmit({ name: name.trim(), sourceTypeKey, value: value.trim(), scheduleType, scheduleExpression: scheduleExpression.trim(), runNow }); }}><div className="form-row"><label htmlFor="task-name">TASK NAME</label><input id="task-name" className="form-control" value={name} onChange={(event) => setName(event.target.value)} placeholder="Product pain research" required autoFocus/></div><div className="form-row"><label htmlFor="task-source">SOURCE TYPE</label><select id="task-source" className="form-control" value={sourceTypeKey} onChange={(event) => setSourceTypeKey(event.target.value)}>{sourceTypes.map((source) => <option value={source.source_type_key} key={source.source_type_key}>{source.name} · {source.source_type_key}</option>)}</select></div><div className="form-row"><label htmlFor="task-input">{manual ? "RESEARCH NOTE" : "PUBLIC URLS — ONE PER LINE"}</label><textarea id="task-input" className="form-control task-input" value={value} onChange={(event) => setValue(event.target.value)} placeholder={manual ? "Paste real user feedback. Include phrases such as ‘broken’, ‘wish’, ‘would like’, ‘love’, or ‘workaround’ to exercise classification." : "https://example.com/public-source"} required/></div><div className="form-split"><div className="form-row"><label htmlFor="task-schedule">SCHEDULE</label><select id="task-schedule" className="form-control" value={scheduleType} onChange={(event) => setScheduleType(event.target.value)}><option value="manual">Manual</option><option value="interval">Interval</option><option value="cron">Cron</option></select></div>{scheduleType !== "manual" ? <div className="form-row"><label htmlFor="task-expression">{scheduleType === "interval" ? "INTERVAL" : "CRON EXPRESSION"}</label><input id="task-expression" className="form-control" value={scheduleExpression} onChange={(event) => setScheduleExpression(event.target.value)} placeholder={scheduleType === "interval" ? "6h" : "0 8 * * *"} required/></div> : null}</div><label className="checkbox-row"><input type="checkbox" checked={runNow} onChange={(event) => setRunNow(event.target.checked)}/><span>Run this task immediately after creation</span></label><div className="form-actions"><button type="button" className="button subtle" onClick={onClose}>Cancel</button><button className="button primary" disabled={busy}><Icon name="plus"/>{busy ? "Creating…" : "Create task"}</button></div></form></section></div>;
+}

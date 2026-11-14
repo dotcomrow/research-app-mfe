@@ -2,7 +2,7 @@
 
 Suncoast Signal is the contract-native research and opportunity-intelligence interface for the Suncoast Systems PWA shell. The shell remains responsible for PWA installation, authentication, service workers, updates, notifications, and application navigation; this repository owns the research experience.
 
-The prototype includes saved research projects, conceptual source configuration, ingestion status, a ranked opportunity feed, evidence drill-down, feedback clusters, feature requests, pain points, strengths, competitors, trends, watchlists, alerts, and reports. Its project/evidence model is intentionally broad enough for market intelligence, competitor intelligence, customer voice, trend research, and paid research workspaces.
+The shell-hosted module uses the deployed research API for workspaces, projects, collection tasks, run status, artifacts, concepts, classified feedback, and cited research answers. The standalone preview supplies the same connected workflow with an in-memory API so visual work does not require a backend. Its project/evidence model remains broad enough for market intelligence, competitor intelligence, customer voice, trend research, and paid research workspaces.
 
 ## Local development
 
@@ -13,7 +13,7 @@ npm ci
 npm run dev
 ```
 
-Open `http://localhost:4174/preview/`. The preview mounts the same UI used by the shell module, with sample research data and no backend dependency. To use another port:
+Open `http://localhost:4174/preview/`. The preview mounts the same connected UI used by the shell module, with mutable sample research data and no backend dependency. Add `?mode=fixtures` to view the original visual prototype. To use another port:
 
 ```bash
 MFE_PREVIEW_PORT=4300 npm run dev
@@ -39,7 +39,16 @@ Production artifacts are written to `dist/`: the JavaScript bundle and source ma
 
 The shell loads the `contractModuleDefinition` export declared by `module.contract.json`. The UI mounts inside a Shadow DOM boundary so its styles stay isolated from the PWA shell.
 
-The current UI uses prototype fixtures. Future data access should use shell-owned named HTTP/GraphQL services and Directus-managed configuration, never browser-held credentials or direct transport code in this bundle.
+When mounted by the PWA shell, the module calls the `research-intelligence` named HTTP target through `runtime.services.http`. The shell owns token refresh and authorization headers; this bundle never receives a bearer token or issues direct browser fetch requests. The target resolves to `/research`, which is the Gravitee context path for `research-api`.
+
+The first live workflow supports:
+
+- creating and selecting private research workspaces;
+- creating generic research projects;
+- configuring manual-note, public-web, public-api, and RSS/Atom collection tasks;
+- manual, interval, and cron scheduling plus run-now;
+- collection run history, immutable artifacts, summaries, concepts, and feedback classifications;
+- evidence-grounded questions with source citations.
 
 ## CI and module publication
 

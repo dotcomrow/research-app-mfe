@@ -4,15 +4,23 @@ import { assertValidModuleManifest } from "@dotcomrow/shell-contract";
 const manifest = JSON.parse(await readFile("module.contract.json", "utf8"));
 const definition = JSON.parse(await readFile("module.definition.json", "utf8"));
 const seed = JSON.parse(await readFile("directus/cms-module.seed.json", "utf8"));
-const runtime = [await readFile("src/index.ts", "utf8"), await readFile("src/research-app.tsx", "utf8"), await readFile("src/signal-app.tsx", "utf8")].join("\n");
+const runtime = [
+  await readFile("src/index.ts", "utf8"),
+  await readFile("src/research-app.tsx", "utf8"),
+  await readFile("src/signal-app.tsx", "utf8"),
+  await readFile("src/live-research-app.tsx", "utf8"),
+  await readFile("src/research-api.ts", "utf8"),
+].join("\n");
 
 assertValidModuleManifest(manifest);
 if (manifest.identity.moduleKey !== definition.module_key || manifest.identity.moduleKey !== seed.module_key) throw new Error("Module key must match the contract, compatibility definition, and Directus seed.");
 if (manifest.execution.entry !== "./mfe-research-intelligence.js" || manifest.execution.exportName !== "contractModuleDefinition") throw new Error("Contract execution entry or export name is incorrect.");
 if (manifest.contract.supported.minimum !== "1.5.0" || definition.contract_version !== "1.5.0") throw new Error("Research MFE must require shell contract protocol 1.5.0.");
+const httpCapability = manifest.capabilities.find((capability) => capability.name === "http");
+if (httpCapability?.configuration?.targetBindings?.["research-intelligence"]?.baseUrl !== "/research") throw new Error("Research MFE must own its named HTTP target binding.");
 for (const forbidden of ["localStorage", "sessionStorage", "serviceWorker.register", "pushManager.subscribe", "new EventSource", "new WebSocket"]) {
   if (runtime.includes(forbidden)) throw new Error(`Contract runtime contains forbidden browser ownership marker: ${forbidden}`);
 }
 if (/\bfetch\s*\(/.test(runtime)) throw new Error("Contract runtime must not issue direct fetch requests.");
-if (!runtime.includes("runtime.services.navigation") || !runtime.includes("runtime.services.toasts")) throw new Error("Contract runtime must use shell-owned navigation and toast services.");
+if (!runtime.includes("runtime.services.navigation") || !runtime.includes("runtime.services.toasts") || !runtime.includes("runtime.services.http.request")) throw new Error("Contract runtime must use shell-owned navigation, toast, and HTTP services.");
 console.log("Validated research MFE contract and shell ownership boundaries.");

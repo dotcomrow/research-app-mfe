@@ -34,9 +34,15 @@
     },
     {
       "name": "http",
-      "level": "optional",
-      "reason": "Provides future access to named research ingestion and evidence APIs without direct browser credentials.",
-      "configuration": { "targets": ["research-intelligence"], "credentialOwner": "shell" }
+      "level": "required",
+      "reason": "Provides authenticated access to named research ingestion and evidence APIs without exposing browser credentials.",
+      "configuration": {
+        "targets": ["research-intelligence"],
+        "targetBindings": {
+          "research-intelligence": { "baseUrl": "/research", "credentialMode": "session" }
+        },
+        "credentialOwner": "shell"
+      }
     },
     {
       "name": "graphql",
@@ -87,6 +93,6 @@
     "propsDefinition": "module.definition.json",
     "migrationMode": "contract-only",
     "preferredIntegration": "contractModuleDefinition",
-    "prototypeData": true
+    "prototypeData": false
   }
 }

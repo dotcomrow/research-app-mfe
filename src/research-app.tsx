@@ -1,4 +1,6 @@
 import { createRoot, type Root } from "react-dom/client";
+import { LiveResearchApp, type ResearchSelectionStore } from "./live-research-app";
+import type { ResearchApiClient } from "./research-api";
 import { SignalApp, type ResearchView } from "./signal-app";
 import signalStyles from "./signal.css";
 
@@ -8,6 +10,8 @@ export type ResearchAppOptions = {
   userName?: string;
   workspaceName?: string;
   onNotify?: (message: string) => void;
+  api?: ResearchApiClient;
+  selectionStore?: ResearchSelectionStore;
 };
 
 export type ResearchAppHandle = { unmount(): void };
@@ -39,7 +43,15 @@ export function mountResearchApp(element: HTMLElement, options: ResearchAppOptio
 
   const root: Root = createRoot(app);
   root.render(
-    <SignalApp
+    options.api ? <LiveResearchApp
+      api={options.api}
+      selectionStore={options.selectionStore}
+      initialView={options.initialView}
+      defaultTheme={options.defaultTheme}
+      userName={options.userName}
+      workspaceName={options.workspaceName}
+      onNotify={options.onNotify}
+    /> : <SignalApp
       initialView={options.initialView}
       defaultTheme={options.defaultTheme}
       userName={options.userName}

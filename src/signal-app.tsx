@@ -5,8 +5,8 @@ import type { FormEvent, ReactNode } from "react";
 
 export type ResearchView = "overview" | "opportunities" | "signals" | "projects" | "sources" | "reports";
 type View = ResearchView;
-type IconName = "overview" | "spark" | "pulse" | "folder" | "network" | "report" | "close" | "menu" | "search" | "plus" | "more" | "arrow" | "watch" | "check" | "feature" | "pain" | "strength" | "download" | "external";
-type ThemeMode = "auto" | "light" | "dark";
+export type IconName = "overview" | "spark" | "pulse" | "folder" | "network" | "report" | "close" | "menu" | "search" | "plus" | "more" | "arrow" | "watch" | "check" | "feature" | "pain" | "strength" | "download" | "external";
+export type ThemeMode = "auto" | "light" | "dark";
 
 function normalizeThemeMode(value: string | null | undefined): ThemeMode | null {
   const normalized = (value ?? "").trim().toLowerCase();
@@ -25,7 +25,7 @@ function isDarkTheme(mode: ThemeMode, systemDark: boolean): boolean {
   return mode === "dark" || (mode === "auto" && systemDark);
 }
 
-function useShellDarkMode(defaultTheme: ThemeMode): boolean {
+export function useShellDarkMode(defaultTheme: ThemeMode): boolean {
   const [dark, setDark] = useState(() => isDarkTheme(
     readShellThemeMode(defaultTheme),
     window.matchMedia("(prefers-color-scheme: dark)").matches,
@@ -113,7 +113,7 @@ const paths: Record<IconName, ReactNode> = {
   arrow: <path d="m9 18 6-6-6-6"/>, watch: <path d="M4 4h16v18l-8-5-8 5z"/>, check: <path d="m4 12 5 5L20 6"/>, feature: <path d="m12 3 2.3 5.4L20 10l-4.5 3.8L17 20l-5-3-5 3 1.5-6.2L4 10l5.7-1.6L12 3Z"/>, pain: <path d="M12 3 2 21h20L12 3Zm0 6v5m0 3v.1"/>, strength: <><path d="M8 12V7a2 2 0 0 1 4 0v4-6a2 2 0 0 1 4 0v7-4a2 2 0 0 1 4 0v6c0 5-3 8-8 8H9c-3 0-5-2-6-5l-1-3a2 2 0 0 1 3-2l3 2"/></>, download: <><path d="M12 3v12m-4-4 4 4 4-4"/><path d="M5 20h14"/></>, external: <><path d="M14 4h6v6M20 4l-9 9"/><path d="M18 13v7H4V6h7"/></>,
 };
 
-function Icon({ name, className }: { name: IconName; className?: string }) {
+export function Icon({ name, className }: { name: IconName; className?: string }) {
   return <svg className={className} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">{paths[name]}</svg>;
 }
 

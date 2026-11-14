@@ -3,6 +3,7 @@ import type { ContractResult, JsonObject, JsonValue, ModuleCommand, ModuleDefini
 import { buildEnv } from "./build-env";
 import { MODULE_KEY, MODULE_VERSION } from "./constants";
 import { contractModuleManifest } from "./manifest";
+import { createResearchApiClient } from "./research-api";
 import { mountResearchApp, type ResearchAppHandle, type ResearchAppOptions } from "./research-app";
 import type { ResearchView } from "./signal-app";
 
@@ -36,6 +37,23 @@ function optionsFor(runtime: ShellRuntimeV1, props: JsonObject): ResearchAppOpti
     defaultTheme: requestedTheme === "light" || requestedTheme === "dark" ? requestedTheme : "auto",
     userName: stringProp(props, "userName", "Chris Lyons"),
     workspaceName: stringProp(props, "workspaceName", "Research workspace"),
+    api: hasCapability(runtime, "http") ? createResearchApiClient(runtime) : undefined,
+    selectionStore: hasCapability(runtime, "storage") ? {
+      async readWorkspaceId() {
+        const result = await runtime.services.storage.get<string>("research:selected-workspace");
+        return result.ok && typeof result.value?.value === "string" ? result.value.value : null;
+      },
+      async writeWorkspaceId(value) {
+        await runtime.services.storage.set("research:selected-workspace", value, { sensitivity: "private" });
+      },
+      async readProjectId() {
+        const result = await runtime.services.storage.get<string>("research:selected-project");
+        return result.ok && typeof result.value?.value === "string" ? result.value.value : null;
+      },
+      async writeProjectId(value) {
+        await runtime.services.storage.set("research:selected-project", value, { sensitivity: "private" });
+      },
+    } : undefined,
     onNotify: hasCapability(runtime, "toasts")
       ? (message) => {
           void runtime.services.toasts.show({
@@ -112,7 +130,8 @@ export function createContractModuleDefinition(): ModuleDefinitionV1 {
               contract: "@dotcomrow/shell-contract",
               contractVersion: runtime.contract.version,
               migrationMode: "contract-only",
-              dataMode: "prototype-fixtures",
+              dataMode: hasCapability(runtime, "http") ? "research-api" : "prototype-fixtures",
+              researchHttpTarget: hasCapability(runtime, "http") ? "research-intelligence" : "unavailable",
               styleBoundary: "shadow-dom",
             },
           };

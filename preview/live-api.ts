@@ -1,0 +1,182 @@
+import type {
+  Artifact, CollectionRun, Concept, Observation, Project, QuestionResult,
+  QuestionSummary, ResearchApiClient, ResearchTask, SourceType, Workspace,
+} from "../src/research-api";
+
+const now = new Date().toISOString();
+const workspace: Workspace = {
+  id: "10000000-0000-4000-8000-000000000001", workspace_key: "app-opportunity-lab",
+  name: "App opportunity lab", status: "active", workspace_role: "owner", created_at: now, updated_at: now,
+};
+
+let projects: Project[] = [{
+  id: "20000000-0000-4000-8000-000000000001", project_key: "consumer-app-gaps", name: "Consumer app gaps",
+  description: "Find established products whose users repeatedly describe an unmet need.",
+  research_question: "Which recurring complaints could support a focused paid product?", status: "active",
+  created_at: now, updated_at: now, task_count: 3, run_count: 12, artifact_count: 148,
+  evidence_count: 212, observation_count: 37,
+}];
+
+const sourceTypes: SourceType[] = [
+  ["public-web", "web", "Public website", "none"], ["public-api", "api", "Public API", "none"],
+  ["rss-atom", "feed", "RSS or Atom feed", "none"], ["manual-note", "manual", "Manual note", "none"],
+].map(([key, category, name, auth]) => ({
+  source_type_key: key!, category: category!, name: name!, auth_type: auth!, enabled_by_default: true,
+  capabilities: {}, policy: {}, connector_available: true,
+}));
+
+let tasks: ResearchTask[] = [
+  {
+    task_id: "30000000-0000-4000-8000-000000000001", spec_key: "reddit-pain", name: "Reddit complaint scan",
+    status: "active", schedule_type: "interval", schedule_expression: "6h", schedule_timezone: "UTC", next_run_at: now,
+    source_type_key: "public-api", source_name: "Reddit public search", source_status: "configured",
+    query_text: "apps frustrating OR missing feature", query_definition: {},
+    latest_run_id: "40000000-0000-4000-8000-000000000001", latest_run_status: "succeeded",
+    latest_run_requested_at: now, latest_run_finished_at: now, latest_records_seen: 64,
+    latest_artifacts_created: 18, latest_error_summary: null,
+  },
+  {
+    task_id: "30000000-0000-4000-8000-000000000002", spec_key: "product-feeds", name: "Product and launch feeds",
+    status: "active", schedule_type: "interval", schedule_expression: "12h", schedule_timezone: "UTC", next_run_at: now,
+    source_type_key: "rss-atom", source_name: "Launch feeds", source_status: "configured",
+    query_text: "productivity workflow finance", query_definition: {},
+    latest_run_id: "40000000-0000-4000-8000-000000000002", latest_run_status: "succeeded",
+    latest_run_requested_at: now, latest_run_finished_at: now, latest_records_seen: 91,
+    latest_artifacts_created: 27, latest_error_summary: null,
+  },
+  {
+    task_id: "30000000-0000-4000-8000-000000000003", spec_key: "interview-notes", name: "Founder interview notes",
+    status: "paused", schedule_type: "manual", schedule_expression: null, schedule_timezone: "UTC", next_run_at: null,
+    source_type_key: "manual-note", source_name: "Interview notes", source_status: "configured",
+    query_text: "manual customer discovery", query_definition: {}, latest_run_id: null, latest_run_status: null,
+    latest_run_requested_at: null, latest_run_finished_at: null, latest_records_seen: null,
+    latest_artifacts_created: null, latest_error_summary: null,
+  },
+];
+
+let runs: CollectionRun[] = tasks.slice(0, 2).map((task, index) => ({
+  id: task.latest_run_id!, task_id: task.task_id, task_name: task.name, source_type_key: task.source_type_key,
+  status: "succeeded", requested_at: now, started_at: now, finished_at: now,
+  records_seen: task.latest_records_seen!, artifacts_created: task.latest_artifacts_created!, artifacts_updated: 0,
+  errors_count: 0, error_summary: null, correlation_id: `preview-${index + 1}`,
+}));
+
+const artifacts: Artifact[] = [
+  {
+    id: "50000000-0000-4000-8000-000000000001", title: "Teams are still exporting reviews into spreadsheets",
+    canonical_url: "https://example.com/research/review-analysis", media_type: "text/html", captured_at: now,
+    source_type_key: "public-web", source_name: "Public web",
+    summary_text: "Small product teams want review clustering without enterprise pricing or a long setup process.",
+    analysis_result: {}, confidence: 0.91, model_ref: "ollama/local-summary", processing_status: "succeeded", processing_error: null,
+  },
+  {
+    id: "50000000-0000-4000-8000-000000000002", title: "Users ask for a privacy-first subscription tracker",
+    canonical_url: "https://example.com/research/subscription-tracker", media_type: "application/json", captured_at: now,
+    source_type_key: "public-api", source_name: "Reddit public search",
+    summary_text: "Recurring requests emphasize local-first data, shared household access, and reliable renewal alerts.",
+    analysis_result: {}, confidence: 0.86, model_ref: "ollama/local-summary", processing_status: "succeeded", processing_error: null,
+  },
+];
+
+const concepts: Concept[] = [
+  ["review analysis", 43, 68, 9, 18, 4, 0.92], ["subscription alerts", 31, 46, 12, 15, 3, 0.85],
+  ["privacy first", 27, 39, 7, 11, 8, 0.79],
+].map(([name, artifactCount, mentionCount, complaintCount, featureCount, strengthCount, score], index) => ({
+  entity_id: `60000000-0000-4000-8000-00000000000${index + 1}`, entity_key: String(name).replace(/ /g, "-"),
+  display_name: String(name), artifact_count: Number(artifactCount), mention_count: Number(mentionCount), distinct_source_count: 4,
+  complaint_count: Number(complaintCount), feature_request_count: Number(featureCount), strength_count: Number(strengthCount),
+  importance_score: Number(score), window_end: now,
+}));
+
+const observations: Observation[] = [
+  ["complaint", "Manual review tagging takes too long", "negative", "Teams lose hours grouping the same themes each week", 0.94, 11],
+  ["feature-request", "Shared household renewals", "positive", "Couples want one subscription calendar with separate ownership", 0.89, 8],
+  ["strength", "Local-first storage builds trust", "positive", "Users praise tools that do not require bank credentials", 0.87, 7],
+  ["willingness-to-pay", "Simple reporting is worth a small monthly fee", "positive", "$8 to $15 monthly appears acceptable for dependable exports and alerts", 0.76, 5],
+].map(([type, label, polarity, value, confidence, evidence], index) => ({
+  id: `70000000-0000-4000-8000-00000000000${index + 1}`, observation_type: String(type), label: String(label),
+  polarity: String(polarity), value_text: String(value), confidence: Number(confidence), evidence_count: Number(evidence),
+  observed_at: now, entity_name: concepts[index % concepts.length]!.display_name,
+  evidence_item_id: `80000000-0000-4000-8000-00000000000${index + 1}`,
+  artifact_title: artifacts[index % artifacts.length]!.title, canonical_url: artifacts[index % artifacts.length]!.canonical_url,
+}));
+
+let questions: QuestionSummary[] = [{
+  id: "90000000-0000-4000-8000-000000000001", question_text: "What is the clearest small-product opportunity?",
+  status: "answered", created_at: now, answered_at: now, answer_id: "91000000-0000-4000-8000-000000000001",
+  answer_text: "A focused review-insight tool for small app teams has the strongest combination of recurring pain, clear buyers, and a lightweight first product.",
+  model_ref: "ollama/local-answer", confidence: 0.87,
+}];
+
+export function createPreviewResearchApi(): ResearchApiClient {
+  return {
+    listWorkspaces: async () => [workspace],
+    createWorkspace: async (input) => ({ ...workspace, workspace_key: input.workspaceKey, name: input.name }),
+    listProjects: async () => projects,
+    createProject: async (_workspaceId, input) => {
+      const project: Project = {
+        id: crypto.randomUUID(), project_key: input.projectKey, name: input.name, description: input.description ?? null,
+        research_question: input.researchQuestion ?? null, status: "active", created_at: now, updated_at: now,
+        task_count: 0, run_count: 0, artifact_count: 0, evidence_count: 0, observation_count: 0,
+      };
+      projects = [project, ...projects];
+      return project;
+    },
+    getProject: async (_workspaceId, projectId) => projects.find((item) => item.id === projectId) ?? projects[0]!,
+    listSourceTypes: async () => sourceTypes,
+    listTasks: async () => tasks,
+    createTask: async (_workspaceId, _projectId, input) => {
+      const id = crypto.randomUUID();
+      tasks = [{
+        task_id: id, spec_key: String(input.queryKey), name: String(input.name), status: "active",
+        schedule_type: String(input.scheduleType), schedule_expression: input.scheduleExpression ? String(input.scheduleExpression) : null,
+        schedule_timezone: String(input.scheduleTimezone), next_run_at: null, source_type_key: String(input.sourceTypeKey),
+        source_name: String(input.name), source_status: "configured", query_text: input.queryText ? String(input.queryText) : null,
+        query_definition: {}, latest_run_id: null, latest_run_status: null, latest_run_requested_at: null,
+        latest_run_finished_at: null, latest_records_seen: null, latest_artifacts_created: null, latest_error_summary: null,
+      }, ...tasks];
+      return {
+        connection: { id: crypto.randomUUID(), source_type_key: String(input.sourceTypeKey), connection_key: String(input.connectionKey), name: String(input.name), status: "configured" },
+        query: { id: crypto.randomUUID(), query_key: String(input.queryKey), name: String(input.name) },
+        collectionSpec: { id, spec_key: String(input.queryKey), name: String(input.name), status: "active", schedule_type: String(input.scheduleType) },
+      };
+    },
+    updateTask: async (_workspaceId, _projectId, taskId, input) => {
+      tasks = tasks.map((task) => task.task_id === taskId ? { ...task, status: input.status ? String(input.status) : task.status } : task);
+      return { task: tasks.find((task) => task.task_id === taskId)! };
+    },
+    runTask: async (_workspaceId, _projectId, taskId) => {
+      runs = [{
+        id: crypto.randomUUID(), task_id: taskId, task_name: tasks.find((item) => item.task_id === taskId)?.name ?? "Collection task",
+        source_type_key: tasks.find((item) => item.task_id === taskId)?.source_type_key ?? "manual-note", status: "queued",
+        requested_at: new Date().toISOString(), started_at: null, finished_at: null, records_seen: 0, artifacts_created: 0,
+        artifacts_updated: 0, errors_count: 0, error_summary: null, correlation_id: crypto.randomUUID(),
+      }, ...runs];
+      return { requestId: runs[0]!.correlation_id, status: "accepted" };
+    },
+    listRuns: async () => runs,
+    listArtifacts: async () => artifacts,
+    listConcepts: async () => concepts,
+    listObservations: async () => observations,
+    listQuestions: async () => questions,
+    askQuestion: async (_workspaceId, _projectId, question) => {
+      const id = crypto.randomUUID();
+      questions = [{
+        id, question_text: question, status: "answered", created_at: now, answered_at: now, answer_id: crypto.randomUUID(),
+        answer_text: "The preview identified review analysis as the strongest evidence-backed starting point.",
+        model_ref: "ollama/local-answer", confidence: 0.84,
+      }, ...questions];
+      return { questionId: id, status: "queued" };
+    },
+    getQuestion: async (_workspaceId, questionId): Promise<QuestionResult> => {
+      const question = questions.find((item) => item.id === questionId) ?? questions[0]!;
+      return {
+        question,
+        answer: question.answer_id ? { id: question.answer_id, answer_text: question.answer_text!, model_ref: question.model_ref!, confidence: question.confidence!, status: "ready" } : null,
+        citations: [{ ordinal: 1, claim_text: "Review analysis is a recurring small-team pain point.",
+          evidence_item_id: observations[0]!.evidence_item_id!, excerpt: observations[0]!.value_text,
+          artifact_title: artifacts[0]!.title, canonical_url: artifacts[0]!.canonical_url }],
+      };
+    },
+  };
+}
