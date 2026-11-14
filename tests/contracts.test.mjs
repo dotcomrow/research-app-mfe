@@ -9,10 +9,9 @@ test("contract, definition, and Directus seed share the stable module identity",
   assert.equal(definition.module_key, manifest.identity.moduleKey);
   assert.equal(seed.module_key, manifest.identity.moduleKey);
   assert.equal(definition.component_type, "mfe.research.intelligence");
-  const http = manifest.capabilities.find((capability) => capability.name === "http");
-  assert.equal(http.level, "required");
-  assert.deepEqual(http.configuration.targets, ["research-intelligence"]);
-  assert.deepEqual(http.configuration.targetBindings, {
-    "research-intelligence": { baseUrl: "/research", credentialMode: "session" },
-  });
+  const graphql = manifest.capabilities.find((capability) => capability.name === "graphql");
+  assert.equal(graphql.level, "required");
+  assert.deepEqual(graphql.configuration.targets, ["platform-graphql"]);
+  assert.equal(graphql.configuration.platformGraphqlHasuraExchange, true);
+  assert.equal(manifest.capabilities.some((capability) => capability.name === "http"), false);
 });

@@ -232,6 +232,10 @@ export function LiveResearchApp({
   };
 
   const refresh = async () => {
+    if (!workspaceId) {
+      await bootstrap();
+      return;
+    }
     setLoading(true);
     setError("");
     try {
@@ -315,6 +319,14 @@ export function LiveResearchApp({
     }
   };
 
+  const openProjectCreation = () => {
+    if (!workspaceId) {
+      setWorkspaceDialog(true);
+      return;
+    }
+    setProjectDialog(true);
+  };
+
   const initials = userName.split(/\s+/).filter(Boolean).slice(0, 2).map((part) => part[0]).join("").toUpperCase() || "SS";
   const latestRun = live.runs[0] ?? null;
 
@@ -331,7 +343,7 @@ export function LiveResearchApp({
           {navigation.map(([key, label, icon]) => <button className={`nav-item ${view === key ? "active" : ""}`} onClick={() => { setView(key); setSidebarOpen(false); }} key={key}><Icon name={icon}/><span>{label}</span>{key === "sources" && live.tasks.length > 0 ? <b>{live.tasks.length}</b> : key === "signals" && live.artifacts.length > 0 ? <i>{live.artifacts.length}</i> : null}</button>)}
         </nav>
         <div className="sidebar-actions">
-          <button className="button primary sidebar-new-research" onClick={() => selectedProject ? setTaskDialog(true) : setProjectDialog(true)}><Icon name="plus"/>{selectedProject ? "New task" : "New project"}</button>
+          <button className="button primary sidebar-new-research" onClick={() => selectedProject ? setTaskDialog(true) : openProjectCreation()}><Icon name="plus"/>{selectedProject ? "New task" : "New project"}</button>
           <button className="button sidebar-search" onClick={() => void refresh()} aria-label="Refresh research" title="Refresh research"><Icon name="pulse"/></button>
         </div>
         <div className="sidebar-label">Workspace</div>
@@ -341,7 +353,7 @@ export function LiveResearchApp({
         <div className="sidebar-label">Active project</div>
         {projects.length > 0 ? <select className="sidebar-select" value={projectId} onChange={(event) => void chooseProject(event.target.value)} aria-label="Active research project">
           {projects.map((project) => <option value={project.id} key={project.id}>{project.name}</option>)}
-        </select> : <button className="project-switcher" onClick={() => setProjectDialog(true)}><span className="project-glyph">+</span><span><strong>Create your first project</strong><small>Define a research question</small></span><Icon name="arrow"/></button>}
+        </select> : <button className="project-switcher" onClick={openProjectCreation}><span className="project-glyph">+</span><span><strong>Create your first project</strong><small>Define a research question</small></span><Icon name="arrow"/></button>}
         <div className="ingest-card"><div className="ingest-head"><span>Latest collection</span>{latestRun ? <Status value={latestRun.status}/> : <Status value="not-run"/>}</div><div className="ingest-value"><strong>{formatCount(selectedProject?.artifact_count)}</strong><span>collected artifacts</span></div><div className="progress"><span style={{ width: `${Math.min(100, live.tasks.length === 0 ? 0 : (live.tasks.filter((task) => task.latest_run_status === "succeeded").length / live.tasks.length) * 100)}%` }}/></div><div className="ingest-meta"><span>{live.tasks.length} tasks</span><span>{latestRun ? formatTime(latestRun.requested_at) : "Ready"}</span></div></div>
         <div className="sidebar-footer"><div className="avatar">{initials}</div><span><strong>{userName}</strong><small>{selectedWorkspace?.name ?? workspaceName}</small></span></div>
       </aside>
@@ -351,9 +363,9 @@ export function LiveResearchApp({
         <section className="page-content">
           {error && <div className="error-banner"><strong>Research request failed</strong><span>{error}</span><button onClick={() => setError("")} aria-label="Dismiss error"><Icon name="close"/></button></div>}
           {loading && <div className="loading-line"><span/></div>}
-          {!selectedProject && !loading ? <EmptyProject onCreate={() => setProjectDialog(true)}/> : null}
+          {!selectedProject && !loading ? <EmptyProject onCreate={openProjectCreation}/> : null}
           {selectedProject && view === "overview" ? <Overview project={selectedProject} live={live} onNewTask={() => setTaskDialog(true)} onViewTasks={() => setView("sources")}/> : null}
-          {view === "projects" ? <Projects projects={projects} selectedId={projectId} onSelect={(id) => void chooseProject(id)} onCreate={() => setProjectDialog(true)}/> : null}
+          {view === "projects" ? <Projects projects={projects} selectedId={projectId} onSelect={(id) => void chooseProject(id)} onCreate={openProjectCreation}/> : null}
           {selectedProject && view === "sources" ? <Tasks tasks={live.tasks} runs={live.runs} busy={busy} onCreate={() => setTaskDialog(true)} onRun={(task) => void runTask(task)} onToggle={(task) => void toggleTask(task)}/> : null}
           {selectedProject && view === "signals" ? <Evidence artifacts={live.artifacts} concepts={live.concepts}/> : null}
           {selectedProject && view === "opportunities" ? <Findings observations={live.observations}/> : null}

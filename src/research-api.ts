@@ -154,8 +154,8 @@ export type QuestionResult = {
 };
 
 type RequestOptions = {
-  method?: "GET" | "POST" | "PATCH";
   workspaceId?: string;
+  path?: Record<string, string>;
   body?: JsonObject;
   query?: Record<string, string | number>;
 };
@@ -169,66 +169,101 @@ export class ResearchApiError extends Error {
 
 export type ResearchApiClient = ReturnType<typeof createResearchApiClient>;
 
+const actionPrefix = "gravitee_research_api_";
+
+function asRecord(value: unknown): Record<string, unknown> {
+  return value && typeof value === "object" && !Array.isArray(value)
+    ? value as Record<string, unknown>
+    : {};
+}
+
+function actionName(operationId: string): string {
+  return `${actionPrefix}${operationId.toLowerCase()}`;
+}
+
+function operationName(operationId: string): string {
+  return `Research${operationId[0]?.toUpperCase() ?? ""}${operationId.slice(1)}`;
+}
+
 export function createResearchApiClient(runtime: ShellRuntimeV1) {
-  const request = async <T>(path: string, options: RequestOptions = {}): Promise<T> => {
-    const result = await runtime.services.http.request<T>({
-      target: "research-intelligence",
-      path,
-      method: options.method ?? "GET",
-      headers: options.workspaceId ? { "x-workspace-id": options.workspaceId } : undefined,
-      body: options.body,
-      query: options.query,
+  const request = async <T>(operationId: string, options: RequestOptions = {}): Promise<T> => {
+    const fieldName = actionName(operationId);
+    const graphqlOperationName = operationName(operationId);
+    const input: JsonObject = {
+      ...(options.workspaceId ? { headers: { "X-Workspace-ID": options.workspaceId } } : {}),
+      ...(options.path ? { path: options.path } : {}),
+      ...(options.query ? { query: options.query } : {}),
+      ...(options.body ? { body: options.body } : {}),
+    };
+    const result = await runtime.services.graphql.execute<JsonObject>({
+      target: "platform-graphql",
+      document: `mutation ${graphqlOperationName}($input: json!) { ${fieldName}(input: $input) }`,
+      operationName: graphqlOperationName,
+      variables: { input },
       cacheMode: "bypass",
       signal: runtime.signal,
     });
     if (!result.ok) {
       throw new ResearchApiError(result.error.message, result.error.code, result.error.retryable);
     }
-    return result.value.data;
+    const graphqlErrors = result.value.errors;
+    if (Array.isArray(graphqlErrors) && graphqlErrors.length > 0) {
+      const first = asRecord(graphqlErrors[0]);
+      throw new ResearchApiError(
+        typeof first.message === "string" ? first.message : "The research GraphQL action failed.",
+        "GRAPHQL_ACTION_FAILED",
+        false,
+      );
+    }
+    const data = asRecord(result.value.data);
+    if (!(fieldName in data)) {
+      throw new ResearchApiError(`Research action ${fieldName} returned no data.`, "GRAPHQL_ACTION_EMPTY", true);
+    }
+    return data[fieldName] as T;
   };
 
   return {
-    listWorkspaces: async () => (await request<{ workspaces: Workspace[] }>("/v1/workspaces")).workspaces,
+    listWorkspaces: async () => (await request<{ workspaces: Workspace[] }>("listWorkspaces")).workspaces,
     createWorkspace: async (input: { workspaceKey: string; name: string }) =>
-      (await request<{ workspace: Workspace }>("/v1/workspaces", { method: "POST", body: input })).workspace,
+      (await request<{ workspace: Workspace }>("createWorkspace", { body: input })).workspace,
     listProjects: async (workspaceId: string) =>
-      (await request<{ projects: Project[] }>("/v1/projects", { workspaceId })).projects,
+      (await request<{ projects: Project[] }>("listProjects", { workspaceId })).projects,
     createProject: async (workspaceId: string, input: {
       projectKey: string; name: string; description?: string; researchQuestion?: string;
-    }) => (await request<{ project: Project }>("/v1/projects", { method: "POST", workspaceId, body: input })).project,
+    }) => (await request<{ project: Project }>("createProject", { workspaceId, body: input })).project,
     getProject: async (workspaceId: string, projectId: string) =>
-      (await request<{ project: Project }>(`/v1/projects/${projectId}`, { workspaceId })).project,
+      (await request<{ project: Project }>("getProject", { workspaceId, path: { projectId } })).project,
     listSourceTypes: async (workspaceId: string) =>
-      (await request<{ sourceTypes: SourceType[] }>("/v1/source-types", { workspaceId })).sourceTypes,
+      (await request<{ sourceTypes: SourceType[] }>("listSourceTypes", { workspaceId })).sourceTypes,
     listTasks: async (workspaceId: string, projectId: string) =>
-      (await request<{ tasks: ResearchTask[] }>(`/v1/projects/${projectId}/sources`, { workspaceId })).tasks,
+      (await request<{ tasks: ResearchTask[] }>("listResearchTasks", { workspaceId, path: { projectId } })).tasks,
     createTask: async (workspaceId: string, projectId: string, input: JsonObject) =>
-      request<CreatedTask>(`/v1/projects/${projectId}/sources`, {
-        method: "POST", workspaceId, body: input,
+      request<CreatedTask>("createResearchTask", {
+        workspaceId, path: { projectId }, body: input,
       }),
     updateTask: async (workspaceId: string, projectId: string, taskId: string, input: JsonObject) =>
-      request<{ task: ResearchTask }>(`/v1/projects/${projectId}/collection-specs/${taskId}`, {
-        method: "PATCH", workspaceId, body: input,
+      request<{ task: ResearchTask }>("updateResearchTask", {
+        workspaceId, path: { projectId, specId: taskId }, body: input,
       }),
     runTask: async (workspaceId: string, projectId: string, taskId: string) =>
-      request<{ requestId: string; status: string }>(`/v1/projects/${projectId}/collection-specs/${taskId}/runs`, {
-        method: "POST", workspaceId, body: {},
+      request<{ requestId: string; status: string }>("queueCollectionRun", {
+        workspaceId, path: { projectId, specId: taskId }, body: {},
       }),
     listRuns: async (workspaceId: string, projectId: string) =>
-      (await request<{ runs: CollectionRun[] }>(`/v1/projects/${projectId}/runs`, { workspaceId, query: { limit: 100 } })).runs,
+      (await request<{ runs: CollectionRun[] }>("listCollectionRuns", { workspaceId, path: { projectId }, query: { limit: 100 } })).runs,
     listArtifacts: async (workspaceId: string, projectId: string) =>
-      (await request<{ artifacts: Artifact[] }>(`/v1/projects/${projectId}/artifacts`, { workspaceId, query: { limit: 100 } })).artifacts,
+      (await request<{ artifacts: Artifact[] }>("listArtifacts", { workspaceId, path: { projectId }, query: { limit: 100 } })).artifacts,
     listConcepts: async (workspaceId: string, projectId: string) =>
-      (await request<{ concepts: Concept[] }>(`/v1/projects/${projectId}/concepts`, { workspaceId })).concepts,
+      (await request<{ concepts: Concept[] }>("listConcepts", { workspaceId, path: { projectId } })).concepts,
     listObservations: async (workspaceId: string, projectId: string) =>
-      (await request<{ observations: Observation[] }>(`/v1/projects/${projectId}/observations`, { workspaceId, query: { limit: 200 } })).observations,
+      (await request<{ observations: Observation[] }>("listObservations", { workspaceId, path: { projectId }, query: { limit: 200 } })).observations,
     listQuestions: async (workspaceId: string, projectId: string) =>
-      (await request<{ questions: QuestionSummary[] }>(`/v1/projects/${projectId}/questions`, { workspaceId })).questions,
+      (await request<{ questions: QuestionSummary[] }>("listQuestions", { workspaceId, path: { projectId } })).questions,
     askQuestion: async (workspaceId: string, projectId: string, question: string) =>
-      request<{ questionId: string; status: string }>(`/v1/projects/${projectId}/questions`, {
-        method: "POST", workspaceId, body: { question, filters: {} },
+      request<{ questionId: string; status: string }>("askQuestion", {
+        workspaceId, path: { projectId }, body: { question, filters: {} },
       }),
     getQuestion: async (workspaceId: string, questionId: string) =>
-      request<QuestionResult>(`/v1/questions/${questionId}`, { workspaceId }),
+      request<QuestionResult>("getQuestion", { workspaceId, path: { questionId } }),
   };
 }

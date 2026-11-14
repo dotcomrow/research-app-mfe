@@ -37,7 +37,7 @@ function optionsFor(runtime: ShellRuntimeV1, props: JsonObject): ResearchAppOpti
     defaultTheme: requestedTheme === "light" || requestedTheme === "dark" ? requestedTheme : "auto",
     userName: stringProp(props, "userName", "Chris Lyons"),
     workspaceName: stringProp(props, "workspaceName", "Research workspace"),
-    api: hasCapability(runtime, "http") ? createResearchApiClient(runtime) : undefined,
+    api: hasCapability(runtime, "graphql") ? createResearchApiClient(runtime) : undefined,
     selectionStore: hasCapability(runtime, "storage") ? {
       async readWorkspaceId() {
         const result = await runtime.services.storage.get<string>("research:selected-workspace");
@@ -130,8 +130,8 @@ export function createContractModuleDefinition(): ModuleDefinitionV1 {
               contract: "@dotcomrow/shell-contract",
               contractVersion: runtime.contract.version,
               migrationMode: "contract-only",
-              dataMode: hasCapability(runtime, "http") ? "research-api" : "prototype-fixtures",
-              researchHttpTarget: hasCapability(runtime, "http") ? "research-intelligence" : "unavailable",
+              dataMode: hasCapability(runtime, "graphql") ? "research-api" : "prototype-fixtures",
+              researchGraphqlTarget: hasCapability(runtime, "graphql") ? "platform-graphql" : "unavailable",
               styleBoundary: "shadow-dom",
             },
           };

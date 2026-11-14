@@ -39,7 +39,7 @@ Production artifacts are written to `dist/`: the JavaScript bundle and source ma
 
 The shell loads the `contractModuleDefinition` export declared by `module.contract.json`. The UI mounts inside a Shadow DOM boundary so its styles stay isolated from the PWA shell.
 
-When mounted by the PWA shell, the module calls the `research-intelligence` named HTTP target through `runtime.services.http`. The shell owns token refresh and authorization headers; this bundle never receives a bearer token or issues direct browser fetch requests. The target resolves to `/research`, which is the Gravitee context path for `research-api`.
+When mounted by the PWA shell, the module calls the `research-api` operations as generated Hasura actions through `runtime.services.graphql` and the `platform-graphql` target. The shell owns token exchange and authorization headers; this bundle never receives a bearer token or issues direct browser fetch requests. Gravitee remains the private API execution boundary behind the GraphQL action handler.
 
 The first live workflow supports:
 

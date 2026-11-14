@@ -33,22 +33,14 @@
       "configuration": { "namespaces": ["research-preferences", "research-drafts"], "sensitivity": "private", "storageOwner": "shell" }
     },
     {
-      "name": "http",
-      "level": "required",
-      "reason": "Provides authenticated access to named research ingestion and evidence APIs without exposing browser credentials.",
-      "configuration": {
-        "targets": ["research-intelligence"],
-        "targetBindings": {
-          "research-intelligence": { "baseUrl": "/research", "credentialMode": "session" }
-        },
-        "credentialOwner": "shell"
-      }
-    },
-    {
       "name": "graphql",
-      "level": "optional",
-      "reason": "Provides future typed research workspace and Directus-backed data access through shell-owned transport.",
-      "configuration": { "targets": ["platform-graphql"], "credentialOwner": "shell" }
+      "level": "required",
+      "reason": "Calls the research API through generated Hasura actions and the shell-owned authenticated platform transport.",
+      "configuration": {
+        "targets": ["platform-graphql"],
+        "credentialOwner": "shell",
+        "platformGraphqlHasuraExchange": true
+      }
     },
     { "name": "telemetry", "level": "optional", "reason": "Records module lifecycle and interaction diagnostics through the shell." }
   ],
