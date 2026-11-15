@@ -1,6 +1,6 @@
 import type {
-  Artifact, CollectionRun, Concept, Observation, Project, QuestionResult,
-  QuestionSummary, ResearchApiClient, ResearchTask, SourceType, Workspace,
+  Artifact, CollectionRun, Concept, Investigation, InvestigationRecipe, Observation, Project, QuestionResult,
+  QuestionSummary, ResearchApiClient, ResearchProgram, ResearchTask, SourceType, Workspace,
 } from "../src/research-api";
 
 const now = new Date().toISOString();
@@ -20,6 +20,8 @@ let projects: Project[] = [{
 const sourceTypes: SourceType[] = [
   ["public-web", "web", "Public website", "none"], ["public-api", "api", "Public API", "none"],
   ["rss-atom", "feed", "RSS or Atom feed", "none"], ["manual-note", "manual", "Manual note", "none"],
+  ["apple-app-store", "software-marketplace", "Apple App Store", "public"],
+  ["hacker-news", "community", "Hacker News", "public"],
 ].map(([key, category, name, auth]) => ({
   source_type_key: key!, category: category!, name: name!, auth_type: auth!, enabled_by_default: true,
   capabilities: {}, policy: {}, connector_available: true,
@@ -66,6 +68,7 @@ const artifacts: Artifact[] = [
     id: "50000000-0000-4000-8000-000000000001", title: "Teams are still exporting reviews into spreadsheets",
     canonical_url: "https://example.com/research/review-analysis", media_type: "text/html", captured_at: now,
     source_type_key: "public-web", source_name: "Public web",
+    investigation_id: null,
     summary_text: "Small product teams want review clustering without enterprise pricing or a long setup process.",
     analysis_result: {}, confidence: 0.91, model_ref: "ollama/local-summary", processing_status: "succeeded", processing_error: null,
   },
@@ -73,6 +76,7 @@ const artifacts: Artifact[] = [
     id: "50000000-0000-4000-8000-000000000002", title: "Users ask for a privacy-first subscription tracker",
     canonical_url: "https://example.com/research/subscription-tracker", media_type: "application/json", captured_at: now,
     source_type_key: "public-api", source_name: "Reddit public search",
+    investigation_id: null,
     summary_text: "Recurring requests emphasize local-first data, shared household access, and reliable renewal alerts.",
     analysis_result: {}, confidence: 0.86, model_ref: "ollama/local-summary", processing_status: "succeeded", processing_error: null,
   },
@@ -108,6 +112,23 @@ let questions: QuestionSummary[] = [{
   model_ref: "ollama/local-answer", confidence: 0.87,
 }];
 
+const investigationRecipes: InvestigationRecipe[] = [
+  {
+    recipe_key: "product-landscape", version: "1.0.0", domain_pack_key: "app-opportunity",
+    name: "Product and competitor landscape",
+    description: "Find similar applications, reviews, pricing, ratings, complaints, strengths, and discussion.",
+    target_kinds: ["entity", "finding", "observation", "artifact", "topic"], definition: {},
+  },
+  {
+    recipe_key: "generic-landscape", version: "1.0.0", domain_pack_key: "core",
+    name: "Generic landscape expansion", description: "Collect the target and independent public discussion.",
+    target_kinds: ["entity", "finding", "observation", "artifact", "topic"], definition: {},
+  },
+];
+
+let investigations: Investigation[] = [];
+let programs: ResearchProgram[] = [];
+
 export function createPreviewResearchApi(): ResearchApiClient {
   return {
     listWorkspaces: async () => [workspace],
@@ -124,6 +145,48 @@ export function createPreviewResearchApi(): ResearchApiClient {
     },
     getProject: async (_workspaceId, projectId) => projects.find((item) => item.id === projectId) ?? projects[0]!,
     listSourceTypes: async () => sourceTypes,
+    listInvestigationRecipes: async () => investigationRecipes,
+    listInvestigations: async () => investigations,
+    createInvestigation: async (_workspaceId, _projectId, input) => {
+      const investigationId = crypto.randomUUID();
+      const recipe = investigationRecipes.find((item) => item.recipe_key === String(input.recipeKey)) ?? investigationRecipes[0]!;
+      const stepSources = recipe.recipe_key === "product-landscape" ? ["apple-app-store", "hacker-news"] : ["public-web", "hacker-news"];
+      investigations = [{
+        id: investigationId, parent_investigation_id: null, target_kind: String(input.targetKind),
+        target_id: input.targetId ? String(input.targetId) : null, target_name: String(input.targetName),
+        target_uri: input.targetUri ? String(input.targetUri) : null, status: "running", depth: 0,
+        max_depth: Number(input.maxDepth ?? 2), recipe_key: recipe.recipe_key, recipe_version: recipe.version,
+        recipe_name: recipe.name, created_at: new Date().toISOString(), updated_at: new Date().toISOString(),
+        steps: stepSources.map((source, index) => ({
+          id: crypto.randomUUID(), step_key: source, name: source === "apple-app-store" ? "Find similar applications and reviews" : source === "hacker-news" ? "Find public discussion" : "Capture target source",
+          source_type_key: source, status: "queued", step_order: index, required: true,
+          collection_spec_id: crypto.randomUUID(), task_name: `${source}: ${String(input.targetName)}`,
+          latest_run_status: "queued", latest_artifacts_created: 0, error_summary: null,
+        })),
+      }, ...investigations];
+      return { investigationId, status: "running", tasks: [], queueErrors: [] };
+    },
+    listResearchPrograms: async () => programs,
+    createResearchProgram: async (_workspaceId, _projectId, input) => {
+      const programId = crypto.randomUUID();
+      programs = [{
+        id: programId, program_key: String(input.programKey), name: String(input.name),
+        description: input.description ? String(input.description) : null, status: "active", mode: "continuous",
+        seed_terms: input.seedTerms ?? [], seed_urls: input.seedUrls ?? [],
+        discovery_policy: { follow_links: input.followLinks, max_depth: input.maxDepth },
+        revisit_policy: { broad_interval: input.scanInterval }, budget: { max_pages_per_cycle: input.maxPagesPerCycle },
+        source_count: Array.isArray(input.sources) ? input.sources.length : 0,
+        task_count: Array.isArray(input.sources) && Array.isArray(input.seedTerms) ? input.sources.length * input.seedTerms.length : 0,
+        frontier_count: 0, frontier_pending: 0, frontier_indexed: 0, last_frontier_fetch_at: null,
+        created_at: new Date().toISOString(), updated_at: new Date().toISOString(),
+      }, ...programs];
+      return { programId, status: "active", taskCount: programs[0]!.task_count };
+    },
+    updateResearchProgram: async (_workspaceId, _projectId, programId, status) => {
+      programs = programs.map((program) => program.id === programId ? { ...program, status, updated_at: new Date().toISOString() } : program);
+      return { program: programs.find((program) => program.id === programId)! };
+    },
+    listDiscoveryFrontier: async () => [],
     listTasks: async () => tasks,
     createTask: async (_workspaceId, _projectId, input) => {
       const id = crypto.randomUUID();

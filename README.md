@@ -49,6 +49,13 @@ The first live workflow supports:
 - manual, interval, and cron scheduling plus run-now;
 - collection run history, immutable artifacts, summaries, concepts, and feedback classifications;
 - evidence-grounded questions with source citations.
+- reusable investigations that expand an artifact, finding, entity, or topic
+  into bounded child tasks and display their lineage and progress;
+- an initial product-landscape recipe that collects similar Apple applications,
+  pricing, ratings, reviews, and Hacker News discussion.
+- continuous scanning programs with seed terms/URLs, source selection, interval,
+  link-following depth and page limits, progress totals, and pause/resume/stop
+  controls.
 
 ## CI and module publication
 

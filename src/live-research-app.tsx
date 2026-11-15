@@ -5,11 +5,15 @@ import type {
   Artifact,
   CollectionRun,
   Concept,
+  DiscoveryFrontierEntry,
+  Investigation,
+  InvestigationRecipe,
   Observation,
   Project,
   QuestionResult,
   QuestionSummary,
   ResearchApiClient,
+  ResearchProgram,
   ResearchTask,
   SourceType,
   Workspace,
@@ -40,16 +44,28 @@ type LiveState = {
   concepts: Concept[];
   observations: Observation[];
   questions: QuestionSummary[];
+  investigations: Investigation[];
+  programs: ResearchProgram[];
 };
 
 const emptyLiveState: LiveState = {
-  tasks: [], runs: [], artifacts: [], concepts: [], observations: [], questions: [],
+  tasks: [], runs: [], artifacts: [], concepts: [], observations: [], questions: [], investigations: [], programs: [],
+};
+
+type InvestigationSeed = {
+  targetKind: "entity" | "finding" | "observation" | "artifact" | "topic";
+  targetId?: string;
+  targetName?: string;
+  targetUri?: string;
+  parentInvestigationId?: string;
 };
 
 const navigation: Array<[ResearchView, string, IconName]> = [
   ["overview", "Overview", "overview"],
   ["projects", "Research projects", "folder"],
   ["sources", "Collection tasks", "network"],
+  ["programs", "Continuous scanning", "pulse"],
+  ["investigations", "Investigations", "search"],
   ["signals", "Evidence & signals", "pulse"],
   ["opportunities", "Findings", "spark"],
   ["reports", "Research answers", "report"],
@@ -61,6 +77,8 @@ const viewLabels: Record<ResearchView, string> = {
   signals: "Evidence & signals",
   projects: "Research projects",
   sources: "Collection tasks",
+  programs: "Continuous scanning",
+  investigations: "Investigations",
   reports: "Research answers",
 };
 
@@ -122,6 +140,7 @@ export function LiveResearchApp({
   const [projects, setProjects] = useState<Project[]>([]);
   const [projectId, setProjectId] = useState("");
   const [sourceTypes, setSourceTypes] = useState<SourceType[]>([]);
+  const [investigationRecipes, setInvestigationRecipes] = useState<InvestigationRecipe[]>([]);
   const [live, setLive] = useState<LiveState>(emptyLiveState);
   const [answer, setAnswer] = useState<QuestionResult | null>(null);
   const [loading, setLoading] = useState(true);
@@ -130,6 +149,9 @@ export function LiveResearchApp({
   const [workspaceDialog, setWorkspaceDialog] = useState(false);
   const [projectDialog, setProjectDialog] = useState(false);
   const [taskDialog, setTaskDialog] = useState(false);
+  const [investigationSeed, setInvestigationSeed] = useState<InvestigationSeed | null>(null);
+  const [programDialog, setProgramDialog] = useState(false);
+  const [programActivity, setProgramActivity] = useState<{ program: ResearchProgram; frontier: DiscoveryFrontierEntry[] } | null>(null);
   const [localToasts, setLocalToasts] = useState<string[]>([]);
 
   const notify = (message: string) => {
@@ -146,7 +168,7 @@ export function LiveResearchApp({
       setLive(emptyLiveState);
       return;
     }
-    const [project, tasks, runs, artifacts, concepts, observations, questions] = await Promise.all([
+    const [project, tasks, runs, artifacts, concepts, observations, questions, investigations, programs] = await Promise.all([
       api.getProject(nextWorkspaceId, nextProjectId),
       api.listTasks(nextWorkspaceId, nextProjectId),
       api.listRuns(nextWorkspaceId, nextProjectId),
@@ -154,22 +176,26 @@ export function LiveResearchApp({
       api.listConcepts(nextWorkspaceId, nextProjectId),
       api.listObservations(nextWorkspaceId, nextProjectId),
       api.listQuestions(nextWorkspaceId, nextProjectId),
+      api.listInvestigations(nextWorkspaceId, nextProjectId),
+      api.listResearchPrograms(nextWorkspaceId, nextProjectId),
     ]);
     setProjects((items) => items.map((item) => item.id === project.id ? project : item));
-    setLive({ tasks, runs, artifacts, concepts, observations, questions });
+    setLive({ tasks, runs, artifacts, concepts, observations, questions, investigations, programs });
   };
 
   const loadWorkspace = async (nextWorkspaceId: string, preferredProjectId?: string | null) => {
     setLoading(true);
     setError("");
     try {
-      const [nextProjects, nextSourceTypes] = await Promise.all([
+      const [nextProjects, nextSourceTypes, nextRecipes] = await Promise.all([
         api.listProjects(nextWorkspaceId),
         api.listSourceTypes(nextWorkspaceId),
+        api.listInvestigationRecipes(nextWorkspaceId),
       ]);
       setWorkspaceId(nextWorkspaceId);
       setProjects(nextProjects);
       setSourceTypes(nextSourceTypes);
+      setInvestigationRecipes(nextRecipes);
       await selectionStore?.writeWorkspaceId(nextWorkspaceId);
       const nextProject = nextProjects.find((item) => item.id === preferredProjectId) ?? nextProjects[0] ?? null;
       setProjectId(nextProject?.id ?? "");
@@ -327,6 +353,33 @@ export function LiveResearchApp({
     setProjectDialog(true);
   };
 
+  const openInvestigation = (seed: InvestigationSeed = { targetKind: "topic" }) => {
+    if (!selectedProject) {
+      openProjectCreation();
+      return;
+    }
+    setInvestigationSeed(seed);
+  };
+
+  const changeProgramStatus = async (program: ResearchProgram, status: "active" | "paused" | "stopped") => {
+    if (!selectedProject) return;
+    setBusy(true); setError("");
+    try {
+      await api.updateResearchProgram(workspaceId, selectedProject.id, program.id, status);
+      await refreshProject();
+      notify(status === "active" ? "Continuous scanning resumed" : status === "paused" ? "Continuous scanning paused" : "Research program stopped");
+    } catch (caught) { setError(messageOf(caught)); } finally { setBusy(false); }
+  };
+
+  const openProgramActivity = async (program: ResearchProgram) => {
+    if (!selectedProject) return;
+    setBusy(true); setError("");
+    try {
+      const frontier = await api.listDiscoveryFrontier(workspaceId, selectedProject.id, program.id);
+      setProgramActivity({ program, frontier });
+    } catch (caught) { setError(messageOf(caught)); } finally { setBusy(false); }
+  };
+
   const initials = userName.split(/\s+/).filter(Boolean).slice(0, 2).map((part) => part[0]).join("").toUpperCase() || "SS";
   const latestRun = live.runs[0] ?? null;
 
@@ -367,8 +420,10 @@ export function LiveResearchApp({
           {selectedProject && view === "overview" ? <Overview project={selectedProject} live={live} onNewTask={() => setTaskDialog(true)} onViewTasks={() => setView("sources")}/> : null}
           {view === "projects" ? <Projects projects={projects} selectedId={projectId} onSelect={(id) => void chooseProject(id)} onCreate={openProjectCreation}/> : null}
           {selectedProject && view === "sources" ? <Tasks tasks={live.tasks} runs={live.runs} busy={busy} onCreate={() => setTaskDialog(true)} onRun={(task) => void runTask(task)} onToggle={(task) => void toggleTask(task)}/> : null}
-          {selectedProject && view === "signals" ? <Evidence artifacts={live.artifacts} concepts={live.concepts}/> : null}
-          {selectedProject && view === "opportunities" ? <Findings observations={live.observations}/> : null}
+          {selectedProject && view === "programs" ? <Programs programs={live.programs} busy={busy} onCreate={() => setProgramDialog(true)} onStatus={(program, status) => void changeProgramStatus(program, status)} onOpen={(program) => void openProgramActivity(program)}/> : null}
+          {selectedProject && view === "signals" ? <Evidence artifacts={live.artifacts} concepts={live.concepts} onInvestigate={(artifact) => openInvestigation({ targetKind: "artifact", targetId: artifact.id, targetName: artifact.title || "Collected source", targetUri: artifact.canonical_url || undefined, parentInvestigationId: artifact.investigation_id || undefined })}/> : null}
+          {selectedProject && view === "opportunities" ? <Findings observations={live.observations} onInvestigate={(item) => openInvestigation({ targetKind: "observation", targetId: item.id, targetName: item.entity_name || item.label || item.observation_type, targetUri: item.canonical_url || undefined })}/> : null}
+          {selectedProject && view === "investigations" ? <Investigations investigations={live.investigations} onCreate={() => openInvestigation()}/> : null}
           {selectedProject && view === "reports" ? <Answers questions={live.questions} active={answer} busy={busy} onAsk={(question) => void ask(question)} onOpen={(id) => void openQuestion(id)}/> : null}
         </section>
       </main>
@@ -385,7 +440,7 @@ export function LiveResearchApp({
         setProjectDialog(true);
         notify("Workspace created");
       } catch (caught) { setError(messageOf(caught)); } finally { setBusy(false); }
-    }}/>} 
+    }}/>}
     {projectDialog && workspaceId && <ProjectDialog busy={busy} onClose={() => setProjectDialog(false)} onSubmit={async (input) => {
       setBusy(true); setError("");
       try {
@@ -397,7 +452,7 @@ export function LiveResearchApp({
         setTaskDialog(true);
         notify("Project created");
       } catch (caught) { setError(messageOf(caught)); } finally { setBusy(false); }
-    }}/>} 
+    }}/>}
     {taskDialog && selectedProject && <TaskDialog sourceTypes={sourceTypes.filter((source) => source.connector_available)} busy={busy} onClose={() => setTaskDialog(false)} onSubmit={async (input) => {
       setBusy(true); setError("");
       try {
@@ -422,7 +477,30 @@ export function LiveResearchApp({
         notify(input.runNow ? "Task created and queued" : "Task created");
         if (input.runNow) window.setTimeout(() => void refreshProject().catch(() => undefined), 2200);
       } catch (caught) { setError(messageOf(caught)); } finally { setBusy(false); }
+    }}/>}
+    {programDialog && selectedProject && <ProgramDialog busy={busy} onClose={() => setProgramDialog(false)} onSubmit={async (input) => {
+      setBusy(true); setError("");
+      try {
+        await api.createResearchProgram(workspaceId, selectedProject.id, input as unknown as JsonObject);
+        setProgramDialog(false);
+        setView("programs");
+        await refreshProject();
+        notify("Continuous research program started");
+      } catch (caught) { setError(messageOf(caught)); } finally { setBusy(false); }
     }}/>} 
+    {programActivity && <ProgramActivityDialog activity={programActivity} onClose={() => setProgramActivity(null)}/>}
+    {investigationSeed && selectedProject && <InvestigationDialog recipes={investigationRecipes} seed={investigationSeed} busy={busy} onClose={() => setInvestigationSeed(null)} onSubmit={async (input) => {
+      setBusy(true); setError("");
+      try {
+        const created = await api.createInvestigation(workspaceId, selectedProject.id, input as unknown as JsonObject);
+        setInvestigationSeed(null);
+        setView("investigations");
+        await refreshProject();
+        notify(created.status === "partial" ? "Investigation created with queue warnings" : "Investigation started");
+        window.setTimeout(() => void refreshProject().catch(() => undefined), 2500);
+        window.setTimeout(() => void refreshProject().catch(() => undefined), 8000);
+      } catch (caught) { setError(messageOf(caught)); } finally { setBusy(false); }
+    }}/>}
     <div className="toast-region" aria-live="polite">{localToasts.map((toast, index) => <div className="toast" key={`${toast}-${index}`}><Icon name="check"/><span>{toast}</span></div>)}</div>
   </div>;
 }
@@ -461,13 +539,13 @@ function RunList({ runs }: { runs: CollectionRun[] }) {
   return <div className="run-list">{runs.map((run) => <div className="run-row" key={run.id}><span><strong>{run.task_name}</strong><small>{run.source_type_key} · {formatTime(run.requested_at)}</small></span><span>{formatCount(run.records_seen)} seen</span><span>{formatCount(run.artifacts_created)} created</span><Status value={run.status}/></div>)}</div>;
 }
 
-function Evidence({ artifacts, concepts }: { artifacts: Artifact[]; concepts: Concept[] }) {
-  return <><PageHead kicker="Processed evidence" title="Trace every signal back to collected source material." description="Artifacts are immutable captures. Processing adds summaries, concepts, classifications, and optional local embeddings."/><div className="dashboard-grid"><section className="panel"><div className="panel-head"><div><h2>Collected artifacts</h2><p>Latest source records and processing state.</p></div></div><ArtifactList artifacts={artifacts}/></section><section className="panel"><div className="panel-head"><div><h2>Concept frequency</h2><p>Terms appearing across evidence.</p></div></div><ConceptList concepts={concepts}/></section></div></>;
+function Evidence({ artifacts, concepts, onInvestigate }: { artifacts: Artifact[]; concepts: Concept[]; onInvestigate: (artifact: Artifact) => void }) {
+  return <><PageHead kicker="Processed evidence" title="Trace every signal back to collected source material." description="Artifacts are immutable captures. Processing adds summaries, concepts, classifications, and optional local embeddings."/><div className="dashboard-grid"><section className="panel"><div className="panel-head"><div><h2>Collected artifacts</h2><p>Latest source records and processing state.</p></div></div><ArtifactList artifacts={artifacts} onInvestigate={onInvestigate}/></section><section className="panel"><div className="panel-head"><div><h2>Concept frequency</h2><p>Terms appearing across evidence.</p></div></div><ConceptList concepts={concepts}/></section></div></>;
 }
 
-function ArtifactList({ artifacts }: { artifacts: Artifact[] }) {
+function ArtifactList({ artifacts, onInvestigate }: { artifacts: Artifact[]; onInvestigate?: (artifact: Artifact) => void }) {
   if (artifacts.length === 0) return <div className="empty-state"><strong>No evidence collected</strong>Create and run a task to populate this view.</div>;
-  return <div className="artifact-list">{artifacts.map((artifact) => <article className="artifact-row" key={artifact.id}><div className="artifact-head"><span className="tag blue">{artifact.source_type_key}</span><Status value={artifact.processing_status || (artifact.summary_text ? "ready" : "queued")}/></div><h3>{artifact.title || "Untitled source"}</h3><p>{artifact.summary_text || artifact.processing_error || "Processing has not produced a summary yet."}</p><div className="card-meta"><span>{artifact.source_name} · {formatTime(artifact.captured_at)}</span>{artifact.canonical_url ? <a className="text-link" href={artifact.canonical_url} target="_blank" rel="noreferrer">Source ↗</a> : null}</div></article>)}</div>;
+  return <div className="artifact-list">{artifacts.map((artifact) => <article className="artifact-row" key={artifact.id}><div className="artifact-head"><span className="tag blue">{artifact.source_type_key}</span><Status value={artifact.processing_status || (artifact.summary_text ? "ready" : "queued")}/></div><h3>{artifact.title || "Untitled source"}</h3><p>{artifact.summary_text || artifact.processing_error || "Processing has not produced a summary yet."}</p><div className="card-meta"><span>{artifact.source_name} · {formatTime(artifact.captured_at)}</span><span className="card-actions">{onInvestigate ? <button className="text-link" onClick={() => onInvestigate(artifact)}>Investigate →</button> : null}{artifact.canonical_url ? <a className="text-link" href={artifact.canonical_url} target="_blank" rel="noreferrer">Source ↗</a> : null}</span></div></article>)}</div>;
 }
 
 function ConceptList({ concepts }: { concepts: Concept[] }) {
@@ -475,13 +553,75 @@ function ConceptList({ concepts }: { concepts: Concept[] }) {
   return <div className="concept-list">{concepts.map((concept) => <div className="concept-row" key={`${concept.entity_id}-${concept.window_end}`}><span><strong>{concept.display_name}</strong><small>{formatCount(concept.artifact_count)} artifacts · {formatCount(concept.distinct_source_count)} sources</small></span><span className="concept-count">{formatCount(concept.mention_count)}</span></div>)}</div>;
 }
 
-function Findings({ observations }: { observations: Observation[] }) {
+function Findings({ observations, onInvestigate }: { observations: Observation[]; onInvestigate: (item: Observation) => void }) {
   const grouped = useMemo(() => {
     const result = new Map<string, Observation[]>();
     for (const item of observations) result.set(item.observation_type, [...(result.get(item.observation_type) ?? []), item]);
     return [...result.entries()];
   }, [observations]);
-  return <><PageHead kicker="Evidence-derived findings" title="See complaints, feature requests, strengths, and workarounds." description="These are processing observations, not invented opportunity scores. Each item retains a path to its supporting artifact."/>{grouped.length === 0 ? <div className="empty-state panel"><strong>No findings yet</strong>Run a task containing complaint, request, strength, or workaround language.</div> : <div className="finding-columns">{grouped.map(([type, items]) => <section className="panel" key={type}><div className="panel-head"><div><h2>{type.replace(/-/g, " ")}</h2><p>{items.length} observations</p></div></div><div className="insight-list finding-list">{items.map((item) => <div className="insight" key={item.id}><span className={`insight-icon ${item.polarity === "negative" ? "negative" : item.polarity === "positive" ? "positive" : ""}`}><Icon name={type === "complaint" ? "pain" : type === "strength" ? "strength" : "feature"}/></span><span><strong>{item.entity_name || item.label || type}</strong><p>{item.value_text || "Classified evidence"}</p><small>{item.artifact_title || "Source artifact"} · confidence {Math.round(numeric(item.confidence) * 100)}%</small></span>{item.canonical_url ? <a className="text-link" href={item.canonical_url} target="_blank" rel="noreferrer">↗</a> : null}</div>)}</div></section>)}</div>}</>;
+  return <><PageHead kicker="Evidence-derived findings" title="See complaints, feature requests, strengths, and workarounds." description="These are processing observations, not invented opportunity scores. Each item retains a path to its supporting artifact."/>{grouped.length === 0 ? <div className="empty-state panel"><strong>No findings yet</strong>Run a task containing complaint, request, strength, or workaround language.</div> : <div className="finding-columns">{grouped.map(([type, items]) => <section className="panel" key={type}><div className="panel-head"><div><h2>{type.replace(/-/g, " ")}</h2><p>{items.length} observations</p></div></div><div className="insight-list finding-list">{items.map((item) => <div className="insight" key={item.id}><span className={`insight-icon ${item.polarity === "negative" ? "negative" : item.polarity === "positive" ? "positive" : ""}`}><Icon name={type === "complaint" ? "pain" : type === "strength" ? "strength" : "feature"}/></span><span><strong>{item.entity_name || item.label || type}</strong><p>{item.value_text || "Classified evidence"}</p><small>{item.artifact_title || "Source artifact"} · confidence {Math.round(numeric(item.confidence) * 100)}%</small><button className="text-link investigate-link" onClick={() => onInvestigate(item)}>Investigate this result →</button></span>{item.canonical_url ? <a className="text-link" href={item.canonical_url} target="_blank" rel="noreferrer">↗</a> : null}</div>)}</div></section>)}</div>}</>;
+}
+
+function Programs({ programs, busy, onCreate, onStatus, onOpen }: {
+  programs: ResearchProgram[]; busy: boolean; onCreate: () => void;
+  onStatus: (program: ResearchProgram, status: "active" | "paused" | "stopped") => void;
+  onOpen: (program: ResearchProgram) => void;
+}) {
+  return <><PageHead kicker="Always-on discovery" title="Configure the engine once, then let it keep scanning." description="Programs continuously revisit source searches, preserve new evidence, follow discovered links within their limits, and maintain a durable frontier until paused or stopped." action={<button className="button primary" onClick={onCreate}><Icon name="plus"/>New program</button>}/>{programs.length === 0 ? <div className="empty-state panel"><strong>No continuous programs yet</strong>Create a program with seed terms and sources to begin persistent scanning.</div> : <div className="program-grid">{programs.map((program) => <section className="panel program-card" key={program.id}><div className="panel-head"><div><div className="section-kicker">{program.mode} research</div><h2>{program.name}</h2><p>{program.description || "Always-on source discovery and monitoring."}</p></div><Status value={program.status}/></div><div className="program-metrics"><span><strong>{formatCount(program.source_count)}</strong>sources</span><span><strong>{formatCount(program.task_count)}</strong>scheduled scans</span><span><strong>{formatCount(program.frontier_pending)}</strong>pending URLs</span><span><strong>{formatCount(program.frontier_indexed)}</strong>indexed URLs</span></div><div className="card-meta"><button className="text-link" disabled={busy} onClick={() => onOpen(program)}>View crawl activity →</button><div className="card-actions">{program.status === "active" ? <button className="button subtle" disabled={busy} onClick={() => onStatus(program, "paused")}>Pause</button> : program.status !== "stopped" ? <button className="button subtle" disabled={busy} onClick={() => onStatus(program, "active")}>Resume</button> : null}{program.status !== "stopped" ? <button className="text-link danger-link" disabled={busy} onClick={() => onStatus(program, "stopped")}>Stop</button> : null}</div></div></section>)}</div>}</>;
+}
+
+function ProgramActivityDialog({ activity, onClose }: {
+  activity: { program: ResearchProgram; frontier: DiscoveryFrontierEntry[] }; onClose: () => void;
+}) {
+  return <div className="modal-layer" onMouseDown={(event) => event.target === event.currentTarget && onClose()}><section className="research-dialog modal-open program-activity-dialog" role="dialog" aria-modal="true" aria-label="Continuous scan activity"><div className="modal-head"><div><h2>{activity.program.name}</h2><p>Latest discovered URLs, fetch state, retry attempts, and next scheduled visit.</p></div><button className="icon-button" onClick={onClose} aria-label="Close"><Icon name="close"/></button></div><div className="program-activity-summary"><span><strong>{formatCount(activity.program.frontier_pending)}</strong>pending</span><span><strong>{formatCount(activity.program.frontier_indexed)}</strong>indexed</span><span><strong>{formatCount(activity.frontier.filter((item) => item.status === "failed").length)}</strong>failed</span></div><div className="frontier-list">{activity.frontier.length === 0 ? <div className="empty-state"><strong>No web URLs discovered yet</strong>Structured source scans may still be running; public URLs appear here as they are found.</div> : activity.frontier.map((item) => <article className="frontier-row" key={item.id}><div><a href={item.canonical_url} target="_blank" rel="noreferrer">{item.canonical_url}</a><small>Depth {item.depth} · {item.discovered_from || "seed"} · {item.attempts} attempts</small>{item.error_summary ? <em>{item.error_summary}</em> : null}</div><span><Status value={item.status}/><small>{item.status === "indexed" ? `Fetched ${formatTime(item.last_fetched_at)}` : `Next ${formatTime(item.next_fetch_at)}`}</small></span></article>)}</div></section></div>;
+}
+
+function ProgramDialog({ busy, onClose, onSubmit }: {
+  busy: boolean; onClose: () => void;
+  onSubmit: (input: {
+    programKey: string; name: string; description?: string; seedTerms: string[]; seedUrls: string[];
+    sources: string[]; scanInterval: string; followLinks: boolean; maxDepth: number;
+    maxLinksPerPage: number; maxPagesPerCycle: number; startNow: boolean;
+  }) => void;
+}) {
+  const [name, setName] = useState("");
+  const [description, setDescription] = useState("");
+  const [terms, setTerms] = useState("");
+  const [urls, setUrls] = useState("");
+  const [sources, setSources] = useState<string[]>(["apple-app-store", "hacker-news"]);
+  const [scanInterval, setScanInterval] = useState("1d");
+  const [followLinks, setFollowLinks] = useState(true);
+  const [maxDepth, setMaxDepth] = useState(2);
+  const [maxPages, setMaxPages] = useState(100);
+  const toggleSource = (source: string) => setSources((items) => items.includes(source) ? items.filter((item) => item !== source) : [...items, source]);
+  const parsedTerms = terms.split(/[\n,]/).map((value) => value.trim()).filter(Boolean);
+  const parsedUrls = urls.split(/\r?\n/).map((value) => value.trim()).filter(Boolean);
+  return <div className="modal-layer" onMouseDown={(event) => event.target === event.currentTarget && onClose()}><section className="research-dialog modal-open program-dialog" role="dialog" aria-modal="true" aria-label="Create continuous research program"><div className="modal-head"><div><h2>Start continuous scanning</h2><p>The program keeps running until you pause or stop it. Begin narrowly; coverage expands through discovered links and investigations.</p></div><button className="icon-button" onClick={onClose} aria-label="Close"><Icon name="close"/></button></div><form className="form-body" onSubmit={(event) => { event.preventDefault(); if (!name.trim() || parsedTerms.length === 0 || sources.length === 0) return; onSubmit({ programKey: `${toKey(name)}-${Date.now().toString(36).slice(-5)}`, name: name.trim(), description: description.trim() || undefined, seedTerms: parsedTerms, seedUrls: parsedUrls, sources: parsedUrls.length > 0 && followLinks && !sources.includes("public-web") ? [...sources, "public-web"] : sources, scanInterval, followLinks, maxDepth, maxLinksPerPage: 40, maxPagesPerCycle: maxPages, startNow: true }); }}><div className="form-row"><label htmlFor="program-name">PROGRAM NAME</label><input id="program-name" className="form-control" value={name} onChange={(event) => setName(event.target.value)} placeholder="App opportunity discovery" required autoFocus/></div><div className="form-row"><label htmlFor="program-description">PURPOSE</label><textarea id="program-description" className="form-control" value={description} onChange={(event) => setDescription(event.target.value)} placeholder="Continuously find products with recurring user pain and weak alternatives."/></div><div className="form-row"><label htmlFor="program-terms">SEED TERMS — COMMA OR LINE SEPARATED</label><textarea id="program-terms" className="form-control" value={terms} onChange={(event) => setTerms(event.target.value)} placeholder="field service software, subscription tracker, creator workflow" required/></div><div className="form-row"><label htmlFor="program-urls">SEED WEBSITES — OPTIONAL, ONE PER LINE</label><textarea id="program-urls" className="form-control" value={urls} onChange={(event) => setUrls(event.target.value)} placeholder="https://example.com/category/apps"/></div><fieldset className="source-choices"><legend>SOURCES</legend>{[["apple-app-store","Apple App Store"],["hacker-news","Hacker News"],["public-web","Public web and link following"]].map(([key,label]) => <label className="checkbox-row" key={key}><input type="checkbox" checked={sources.includes(key!)} onChange={() => toggleSource(key!)}/><span>{label}</span></label>)}</fieldset><div className="form-split"><div className="form-row"><label htmlFor="program-interval">SCAN INTERVAL</label><select id="program-interval" className="form-control" value={scanInterval} onChange={(event) => setScanInterval(event.target.value)}><option value="2h">Every 2 hours</option><option value="6h">Every 6 hours</option><option value="12h">Every 12 hours</option><option value="1d">Daily</option><option value="7d">Weekly</option></select></div><div className="form-row"><label htmlFor="program-depth">LINK DEPTH</label><select id="program-depth" className="form-control" value={maxDepth} onChange={(event) => setMaxDepth(Number(event.target.value))}><option value={0}>Do not follow links</option><option value={1}>One level</option><option value={2}>Two levels</option><option value={3}>Three levels</option></select></div></div><div className="form-row"><label htmlFor="program-pages">MAXIMUM PAGES PER CYCLE</label><input id="program-pages" type="number" min={1} max={1000} className="form-control" value={maxPages} onChange={(event) => setMaxPages(Number(event.target.value))}/></div><label className="checkbox-row"><input type="checkbox" checked={followLinks} onChange={(event) => setFollowLinks(event.target.checked)}/><span>Discover and revisit public links within the configured depth</span></label><div className="form-actions"><button type="button" className="button subtle" onClick={onClose}>Cancel</button><button className="button primary" disabled={busy || parsedTerms.length === 0 || sources.length === 0}><Icon name="pulse"/>{busy ? "Starting…" : "Start continuous program"}</button></div></form></section></div>;
+}
+
+function Investigations({ investigations, onCreate }: { investigations: Investigation[]; onCreate: () => void }) {
+  return <><PageHead kicker="Recursive research" title="Expand any result into a controlled research plan." description="Recipes create traceable child tasks for similar products, reviews, pricing, complaints, strengths, and public discussion without losing the parent result." action={<button className="button primary" onClick={onCreate}><Icon name="search"/>New investigation</button>}/>{investigations.length === 0 ? <div className="empty-state panel"><strong>No investigations yet</strong>Start with a product, website, topic, finding, or collected source.</div> : <div className="investigation-list">{investigations.map((investigation) => <section className="panel investigation-card" key={investigation.id}><div className="panel-head"><div><div className="section-kicker">{investigation.recipe_name} · depth {investigation.depth}/{investigation.max_depth}</div><h2>{investigation.target_name}</h2><p>{investigation.target_kind}{investigation.target_uri ? <> · <a href={investigation.target_uri} target="_blank" rel="noreferrer">target source ↗</a></> : null}</p></div><Status value={investigation.status}/></div><div className="investigation-steps">{investigation.steps.map((step) => <div className="investigation-step" key={step.id}><span className="step-order">{step.step_order + 1}</span><span><strong>{step.name}</strong><small>{step.source_type_key} · {formatCount(step.latest_artifacts_created)} artifacts</small>{step.error_summary ? <em>{step.error_summary}</em> : null}</span><Status value={step.latest_run_status || step.status}/></div>)}</div><div className="card-meta"><span>Started {formatTime(investigation.created_at)}</span><span>{investigation.steps.length} child tasks</span></div></section>)}</div>}</>;
+}
+
+function InvestigationDialog({ recipes, seed, busy, onClose, onSubmit }: {
+  recipes: InvestigationRecipe[];
+  seed: InvestigationSeed;
+  busy: boolean;
+  onClose: () => void;
+  onSubmit: (input: {
+    recipeKey: string; recipeVersion: string; targetKind: InvestigationSeed["targetKind"];
+    targetId?: string; targetName: string; targetUri?: string; parentInvestigationId?: string; maxDepth: number; runNow: boolean;
+  }) => void;
+}) {
+  const preferred = recipes.find((recipe) => recipe.recipe_key === "product-landscape") ?? recipes[0];
+  const [recipeValue, setRecipeValue] = useState(preferred ? `${preferred.recipe_key}@${preferred.version}` : "product-landscape@1.0.0");
+  const [targetKind, setTargetKind] = useState<InvestigationSeed["targetKind"]>(seed.targetKind);
+  const [targetName, setTargetName] = useState(seed.targetName ?? "");
+  const [targetUri, setTargetUri] = useState(seed.targetUri ?? "");
+  const [maxDepth, setMaxDepth] = useState(2);
+  const [runNow, setRunNow] = useState(true);
+  const selected = recipes.find((recipe) => `${recipe.recipe_key}@${recipe.version}` === recipeValue) ?? preferred;
+  return <div className="modal-layer" onMouseDown={(event) => event.target === event.currentTarget && onClose()}><section className="research-dialog modal-open task-dialog" role="dialog" aria-modal="true" aria-label="Start investigation"><div className="modal-head"><div><h2>Investigate a research result</h2><p>Create a bounded child-research plan with full lineage back to this target.</p></div><button className="icon-button" onClick={onClose} aria-label="Close"><Icon name="close"/></button></div><form className="form-body" onSubmit={(event) => { event.preventDefault(); if (!selected || !targetName.trim()) return; onSubmit({ recipeKey: selected.recipe_key, recipeVersion: selected.version, targetKind, targetId: seed.targetId, targetName: targetName.trim(), targetUri: targetUri.trim() || undefined, parentInvestigationId: seed.parentInvestigationId, maxDepth, runNow }); }}><div className="form-row"><label htmlFor="investigation-recipe">RESEARCH RECIPE</label><select id="investigation-recipe" className="form-control" value={recipeValue} onChange={(event) => setRecipeValue(event.target.value)}>{recipes.map((recipe) => <option value={`${recipe.recipe_key}@${recipe.version}`} key={`${recipe.recipe_key}@${recipe.version}`}>{recipe.name}</option>)}</select>{selected?.description ? <small className="field-help">{selected.description}</small> : null}</div><div className="form-split"><div className="form-row"><label htmlFor="investigation-target-kind">TARGET TYPE</label><select id="investigation-target-kind" className="form-control" value={targetKind} onChange={(event) => setTargetKind(event.target.value as InvestigationSeed["targetKind"])}><option value="topic">Topic or product</option><option value="entity">Entity</option><option value="finding">Finding</option><option value="observation">Observation</option><option value="artifact">Collected source</option></select></div><div className="form-row"><label htmlFor="investigation-depth">MAXIMUM DEPTH</label><select id="investigation-depth" className="form-control" value={maxDepth} onChange={(event) => setMaxDepth(Number(event.target.value))}><option value={0}>This target only</option><option value={1}>One child level</option><option value={2}>Two child levels</option><option value={3}>Three child levels</option></select></div></div><div className="form-row"><label htmlFor="investigation-target">TARGET NAME OR SEARCH TERM</label><input id="investigation-target" className="form-control" value={targetName} onChange={(event) => setTargetName(event.target.value)} placeholder="Product, website, company, topic, or result" required autoFocus/></div><div className="form-row"><label htmlFor="investigation-uri">TARGET URL — OPTIONAL</label><input id="investigation-uri" type="url" className="form-control" value={targetUri} onChange={(event) => setTargetUri(event.target.value)} placeholder="https://example.com"/></div><label className="checkbox-row"><input type="checkbox" checked={runNow} onChange={(event) => setRunNow(event.target.checked)}/><span>Create and run the child research tasks immediately</span></label><div className="form-actions"><button type="button" className="button subtle" onClick={onClose}>Cancel</button><button className="button primary" disabled={busy || !selected}><Icon name="search"/>{busy ? "Starting…" : "Start investigation"}</button></div></form></section></div>;
 }
 
 function Answers({ questions, active, busy, onAsk, onOpen }: { questions: QuestionSummary[]; active: QuestionResult | null; busy: boolean; onAsk: (question: string) => void; onOpen: (id: string) => void }) {

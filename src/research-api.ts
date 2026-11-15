@@ -91,6 +91,7 @@ export type Artifact = {
   captured_at: string;
   source_type_key: string;
   source_name: string;
+  investigation_id: string | null;
   summary_text: string | null;
   analysis_result: JsonValue;
   confidence: number | null;
@@ -126,6 +127,90 @@ export type Observation = {
   evidence_item_id: string | null;
   artifact_title: string | null;
   canonical_url: string | null;
+};
+
+export type InvestigationRecipe = {
+  recipe_key: string;
+  version: string;
+  domain_pack_key: string | null;
+  name: string;
+  description: string | null;
+  target_kinds: string[];
+  definition: JsonValue;
+};
+
+export type InvestigationStep = {
+  id: string;
+  step_key: string;
+  name: string;
+  source_type_key: string;
+  status: string;
+  step_order: number;
+  required: boolean;
+  collection_spec_id: string | null;
+  task_name: string | null;
+  latest_run_status: string | null;
+  latest_artifacts_created: number | null;
+  error_summary: string | null;
+};
+
+export type Investigation = {
+  id: string;
+  parent_investigation_id: string | null;
+  target_kind: string;
+  target_id: string | null;
+  target_name: string;
+  target_uri: string | null;
+  status: string;
+  depth: number;
+  max_depth: number;
+  recipe_key: string;
+  recipe_version: string;
+  recipe_name: string;
+  created_at: string;
+  updated_at: string;
+  steps: InvestigationStep[];
+};
+
+export type ResearchProgram = {
+  id: string;
+  program_key: string;
+  name: string;
+  description: string | null;
+  status: string;
+  mode: string;
+  seed_terms: JsonValue;
+  seed_urls: JsonValue;
+  discovery_policy: JsonValue;
+  revisit_policy: JsonValue;
+  budget: JsonValue;
+  source_count: number;
+  task_count: number;
+  frontier_count: number;
+  frontier_pending: number;
+  frontier_indexed: number;
+  last_frontier_fetch_at: string | null;
+  created_at: string;
+  updated_at: string;
+};
+
+export type DiscoveryFrontierEntry = {
+  id: string;
+  parent_frontier_id: string | null;
+  canonical_url: string;
+  depth: number;
+  priority: number;
+  status: string;
+  attempts: number;
+  last_http_status: number | null;
+  last_content_sha256: string | null;
+  last_fetched_at: string | null;
+  next_fetch_at: string;
+  discovered_from: string | null;
+  metadata: JsonValue;
+  error_summary: string | null;
+  created_at: string;
+  updated_at: string;
 };
 
 export type QuestionSummary = {
@@ -235,6 +320,32 @@ export function createResearchApiClient(runtime: ShellRuntimeV1) {
       (await request<{ project: Project }>("getProject", { workspaceId, path: { projectId } })).project,
     listSourceTypes: async (workspaceId: string) =>
       (await request<{ sourceTypes: SourceType[] }>("listSourceTypes", { workspaceId })).sourceTypes,
+    listInvestigationRecipes: async (workspaceId: string) =>
+      (await request<{ recipes: InvestigationRecipe[] }>("listInvestigationRecipes", { workspaceId })).recipes,
+    listInvestigations: async (workspaceId: string, projectId: string) =>
+      (await request<{ investigations: Investigation[] }>("listInvestigations", {
+        workspaceId, path: { projectId },
+      })).investigations,
+    createInvestigation: async (workspaceId: string, projectId: string, input: JsonObject) =>
+      request<{ investigationId: string; status: string; tasks: JsonValue[]; queueErrors: string[] }>("createInvestigation", {
+        workspaceId, path: { projectId }, body: input,
+      }),
+    listResearchPrograms: async (workspaceId: string, projectId: string) =>
+      (await request<{ programs: ResearchProgram[] }>("listResearchPrograms", {
+        workspaceId, path: { projectId },
+      })).programs,
+    createResearchProgram: async (workspaceId: string, projectId: string, input: JsonObject) =>
+      request<{ programId: string; status: string; taskCount: number }>("createResearchProgram", {
+        workspaceId, path: { projectId }, body: input,
+      }),
+    updateResearchProgram: async (workspaceId: string, projectId: string, programId: string, status: string) =>
+      request<{ program: ResearchProgram }>("updateResearchProgram", {
+        workspaceId, path: { projectId, programId }, body: { status },
+      }),
+    listDiscoveryFrontier: async (workspaceId: string, projectId: string, programId: string) =>
+      (await request<{ frontier: DiscoveryFrontierEntry[] }>("listDiscoveryFrontier", {
+        workspaceId, path: { projectId, programId }, query: { limit: 200 },
+      })).frontier,
     listTasks: async (workspaceId: string, projectId: string) =>
       (await request<{ tasks: ResearchTask[] }>("listResearchTasks", { workspaceId, path: { projectId } })).tasks,
     createTask: async (workspaceId: string, projectId: string, input: JsonObject) =>

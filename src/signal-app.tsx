@@ -3,7 +3,7 @@
 import { useEffect, useMemo, useState } from "react";
 import type { FormEvent, ReactNode } from "react";
 
-export type ResearchView = "overview" | "opportunities" | "signals" | "projects" | "sources" | "reports";
+export type ResearchView = "overview" | "opportunities" | "signals" | "projects" | "sources" | "programs" | "investigations" | "reports";
 type View = ResearchView;
 export type IconName = "overview" | "spark" | "pulse" | "folder" | "network" | "report" | "close" | "menu" | "search" | "plus" | "more" | "arrow" | "watch" | "check" | "feature" | "pain" | "strength" | "download" | "external";
 export type ThemeMode = "auto" | "light" | "dark";
@@ -198,7 +198,7 @@ export function SignalApp({
         </div>
         <nav className="nav-stack" aria-label="Primary navigation">
           {([
-            ["overview", "Overview", "overview"], ["opportunities", "Opportunities", "spark"], ["signals", "Signal monitor", "pulse"], ["projects", "Research projects", "folder"], ["sources", "Sources", "network"], ["reports", "Reports", "report"],
+            ["overview", "Overview", "overview"], ["opportunities", "Opportunities", "spark"], ["signals", "Signal monitor", "pulse"], ["projects", "Research projects", "folder"], ["sources", "Sources", "network"], ["programs", "Continuous scanning", "pulse"], ["investigations", "Investigations", "search"], ["reports", "Reports", "report"],
           ] as [View, string, IconName][]).map(([key, label, icon]) => <button className={`nav-item ${view === key ? "active" : ""}`} onClick={() => changeView(key)} key={key}><Icon name={icon}/><span>{label}</span>{key === "opportunities" ? <b>24</b> : key === "signals" ? <i>7</i> : null}</button>)}
         </nav>
         <div className="sidebar-actions" aria-label="Research actions">
@@ -222,6 +222,8 @@ export function SignalApp({
           {view === "signals" && <SignalsView onOpen={(item) => setSelected(item)} />}
           {view === "projects" && <ProjectsView onNew={() => setResearchOpen(true)} />}
           {view === "sources" && <SourcesView enabled={enabledSources} onToggle={(key) => { setEnabledSources((items) => items.includes(key) ? items.filter((item) => item !== key) : [...items, key]); notify("Source configuration saved"); }} />}
+          {view === "programs" && <ProjectsView onNew={() => setResearchOpen(true)} />}
+          {view === "investigations" && <ProjectsView onNew={() => setResearchOpen(true)} />}
           {view === "reports" && <ReportsView onDownload={(title) => notify(`${title} prepared for download`)} />}
         </section>
       </main>
@@ -232,7 +234,7 @@ export function SignalApp({
   </div>;
 }
 
-const viewLabels: Record<View, string> = { overview: "Overview", opportunities: "Opportunities", signals: "Signal monitor", projects: "Research projects", sources: "Sources", reports: "Reports" };
+const viewLabels: Record<View, string> = { overview: "Overview", opportunities: "Opportunities", signals: "Signal monitor", projects: "Research projects", sources: "Sources", programs: "Continuous scanning", investigations: "Investigations", reports: "Reports" };
 
 function Overview({ userName, onOpen, onViewAll }: { userName: string; onOpen: (item: Opportunity) => void; onViewAll: () => void }) {
   const firstName = userName.split(/\s+/).filter(Boolean)[0] || "researcher";

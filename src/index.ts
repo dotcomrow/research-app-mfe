@@ -7,7 +7,7 @@ import { createResearchApiClient } from "./research-api";
 import { mountResearchApp, type ResearchAppHandle, type ResearchAppOptions } from "./research-app";
 import type { ResearchView } from "./signal-app";
 
-const views = new Set<ResearchView>(["overview", "opportunities", "signals", "projects", "sources", "reports"]);
+const views = new Set<ResearchView>(["overview", "opportunities", "signals", "projects", "sources", "programs", "investigations", "reports"]);
 
 function hasCapability(runtime: ShellRuntimeV1, name: string): boolean {
   return runtime.capabilities.some((capability) => capability.name === name && capability.available !== false);
