@@ -168,7 +168,7 @@ export function LiveResearchApp({
       setLive(emptyLiveState);
       return;
     }
-    const [project, tasks, runs, artifacts, concepts, observations, questions, investigations, programs] = await Promise.all([
+    const [project, tasks, runs, artifacts, concepts, observations, questions] = await Promise.all([
       api.getProject(nextWorkspaceId, nextProjectId),
       api.listTasks(nextWorkspaceId, nextProjectId),
       api.listRuns(nextWorkspaceId, nextProjectId),
@@ -176,8 +176,13 @@ export function LiveResearchApp({
       api.listConcepts(nextWorkspaceId, nextProjectId),
       api.listObservations(nextWorkspaceId, nextProjectId),
       api.listQuestions(nextWorkspaceId, nextProjectId),
-      api.listInvestigations(nextWorkspaceId, nextProjectId),
-      api.listResearchPrograms(nextWorkspaceId, nextProjectId),
+    ]);
+    // These capabilities were added after the core research workspace. Keep the
+    // project usable while a newly published API contract propagates through
+    // Gravitee and Hasura during a rolling deployment.
+    const [investigations, programs] = await Promise.all([
+      api.listInvestigations(nextWorkspaceId, nextProjectId).catch(() => [] as Investigation[]),
+      api.listResearchPrograms(nextWorkspaceId, nextProjectId).catch(() => [] as ResearchProgram[]),
     ]);
     setProjects((items) => items.map((item) => item.id === project.id ? project : item));
     setLive({ tasks, runs, artifacts, concepts, observations, questions, investigations, programs });
@@ -190,7 +195,7 @@ export function LiveResearchApp({
       const [nextProjects, nextSourceTypes, nextRecipes] = await Promise.all([
         api.listProjects(nextWorkspaceId),
         api.listSourceTypes(nextWorkspaceId),
-        api.listInvestigationRecipes(nextWorkspaceId),
+        api.listInvestigationRecipes(nextWorkspaceId).catch(() => [] as InvestigationRecipe[]),
       ]);
       setWorkspaceId(nextWorkspaceId);
       setProjects(nextProjects);
