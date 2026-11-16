@@ -280,14 +280,18 @@ export function createResearchApiClient(runtime: ShellRuntimeV1) {
       ...(options.query ? { query: options.query } : {}),
       ...(options.body ? { body: options.body } : {}),
     };
-    const result = await runtime.services.graphql.execute<JsonObject>({
+    const graphqlRequest = {
       target: "platform-graphql",
+      transport: "http",
       document: `mutation ${graphqlOperationName}($input: json!) { ${fieldName}(input: $input) }`,
       operationName: graphqlOperationName,
       variables: { input },
       cacheMode: "bypass",
       signal: runtime.signal,
-    });
+    } as Parameters<typeof runtime.services.graphql.execute<JsonObject>>[0] & {
+      transport: "http";
+    };
+    const result = await runtime.services.graphql.execute<JsonObject>(graphqlRequest);
     if (!result.ok) {
       throw new ResearchApiError(result.error.message, result.error.code, result.error.retryable);
     }
