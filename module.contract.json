@@ -35,7 +35,7 @@
     {
       "name": "graphql",
       "level": "required",
-      "reason": "Calls the research API through generated Hasura actions and the shell-owned authenticated platform transport.",
+      "reason": "Calls the research API through generated Hasura actions multiplexed on the shell-owned general platform GraphQL WebSocket.",
       "configuration": {
         "targets": ["platform-graphql"],
         "credentialOwner": "shell",

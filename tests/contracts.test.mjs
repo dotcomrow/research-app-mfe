@@ -16,7 +16,8 @@ test("contract, definition, and Directus seed share the stable module identity",
   assert.equal(manifest.capabilities.some((capability) => capability.name === "http"), false);
 });
 
-test("research actions use the request-response GraphQL transport", async () => {
+test("research actions use the shell-owned shared GraphQL WebSocket", async () => {
   const source = await readFile("src/research-api.ts", "utf8");
-  assert.match(source, /target:\s*"platform-graphql",\s*transport:\s*"http",/);
+  assert.match(source, /target:\s*"platform-graphql",\s*transport:\s*"websocket",/);
+  assert.doesNotMatch(source, /new\s+WebSocket\s*\(/);
 });

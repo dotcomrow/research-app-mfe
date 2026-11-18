@@ -132,6 +132,8 @@ export function createContractModuleDefinition(): ModuleDefinitionV1 {
               migrationMode: "contract-only",
               dataMode: hasCapability(runtime, "graphql") ? "research-api" : "prototype-fixtures",
               researchGraphqlTarget: hasCapability(runtime, "graphql") ? "platform-graphql" : "unavailable",
+              researchGraphqlTransport: hasCapability(runtime, "graphql") ? "shell-shared-websocket" : "unavailable",
+              browserSubscriptionTransportOwner: "shell",
               styleBoundary: "shadow-dom",
             },
           };

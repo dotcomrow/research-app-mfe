@@ -282,14 +282,14 @@ export function createResearchApiClient(runtime: ShellRuntimeV1) {
     };
     const graphqlRequest = {
       target: "platform-graphql",
-      transport: "http",
+      transport: "websocket",
       document: `mutation ${graphqlOperationName}($input: json!) { ${fieldName}(input: $input) }`,
       operationName: graphqlOperationName,
       variables: { input },
       cacheMode: "bypass",
       signal: runtime.signal,
     } as Parameters<typeof runtime.services.graphql.execute<JsonObject>>[0] & {
-      transport: "http";
+      transport: "websocket";
     };
     const result = await runtime.services.graphql.execute<JsonObject>(graphqlRequest);
     if (!result.ok) {
