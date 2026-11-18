@@ -5,9 +5,10 @@ import { MODULE_KEY, MODULE_VERSION } from "./constants";
 import { contractModuleManifest } from "./manifest";
 import { createResearchApiClient } from "./research-api";
 import { mountResearchApp, type ResearchAppHandle, type ResearchAppOptions } from "./research-app";
+import { RESEARCH_VIEW_QUERY, researchViewFromQuery } from "./research-navigation";
+import type { ResearchNavigationStore } from "./research-navigation";
+import { isResearchView } from "./research-navigation";
 import type { ResearchView } from "./signal-app";
-
-const views = new Set<ResearchView>(["overview", "opportunities", "signals", "projects", "sources", "programs", "investigations", "reports"]);
 
 function hasCapability(runtime: ShellRuntimeV1, name: string): boolean {
   return runtime.capabilities.some((capability) => capability.name === name && capability.available !== false);
@@ -32,12 +33,34 @@ function stringProp(props: JsonObject, key: string, fallback: string): string {
 function optionsFor(runtime: ShellRuntimeV1, props: JsonObject): ResearchAppOptions {
   const requestedView = stringProp(props, "initialView", "overview") as ResearchView;
   const requestedTheme = stringProp(props, "defaultTheme", "auto");
+  const navigationStore: ResearchNavigationStore | undefined = hasCapability(runtime, "navigation") ? {
+    readView() {
+      return researchViewFromQuery(runtime.services.navigation.current().query);
+    },
+    async writeView(view, options) {
+      const current = runtime.services.navigation.current();
+      if (researchViewFromQuery(current.query) === view) return;
+      const result = await runtime.services.navigation.navigate({
+        ...current,
+        query: {
+          ...(current.query ?? {}),
+          [RESEARCH_VIEW_QUERY]: view,
+        },
+      }, options);
+      if (!result.ok) throw new Error(result.error.message);
+    },
+    subscribe(listener) {
+      return runtime.services.navigation.subscribe((target) => listener(researchViewFromQuery(target.query)));
+    },
+  } : undefined;
+  const navigationView = navigationStore?.readView();
   return {
-    initialView: views.has(requestedView) ? requestedView : "overview",
+    initialView: navigationView ?? (isResearchView(requestedView) ? requestedView : "overview"),
     defaultTheme: requestedTheme === "light" || requestedTheme === "dark" ? requestedTheme : "auto",
     userName: stringProp(props, "userName", "Chris Lyons"),
     workspaceName: stringProp(props, "workspaceName", "Research workspace"),
     api: hasCapability(runtime, "graphql") ? createResearchApiClient(runtime) : undefined,
+    navigationStore,
     selectionStore: hasCapability(runtime, "storage") ? {
       async readWorkspaceId() {
         const result = await runtime.services.storage.get<string>("research:selected-workspace");

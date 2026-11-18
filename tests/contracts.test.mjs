@@ -22,3 +22,16 @@ test("research actions use the shell-owned shared GraphQL WebSocket", async () =
   assert.match(source, /target:\s*"platform-graphql",\s*transport:\s*"websocket",/);
   assert.doesNotMatch(source, /new\s+WebSocket\s*\(/);
 });
+
+test("research views use shell-owned address-bar navigation", async () => {
+  const [moduleSource, navigationSource, liveAppSource] = await Promise.all([
+    readFile("src/index.ts", "utf8"),
+    readFile("src/research-navigation.ts", "utf8"),
+    readFile("src/live-research-app.tsx", "utf8"),
+  ]);
+  assert.match(moduleSource, /runtime\.services\.navigation\.navigate/);
+  assert.match(moduleSource, /runtime\.services\.navigation\.subscribe/);
+  assert.match(navigationSource, /RESEARCH_VIEW_QUERY\s*=\s*"view"/);
+  assert.match(liveAppSource, /writeView\(nextView\)/);
+  assert.doesNotMatch(liveAppSource, /window\.history/);
+});

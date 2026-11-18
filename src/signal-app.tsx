@@ -2,6 +2,7 @@
 
 import { useEffect, useMemo, useState } from "react";
 import type { FormEvent, ReactNode } from "react";
+import type { ResearchNavigationStore } from "./research-navigation";
 
 export type ResearchView = "overview" | "opportunities" | "signals" | "projects" | "sources" | "programs" | "investigations" | "reports";
 type View = ResearchView;
@@ -138,6 +139,7 @@ type SignalAppProps = {
   userName?: string;
   workspaceName?: string;
   onNotify?: (message: string) => void;
+  navigationStore?: ResearchNavigationStore;
 };
 
 export function SignalApp({
@@ -146,8 +148,9 @@ export function SignalApp({
   userName = "Chris Lyons",
   workspaceName = "Research workspace",
   onNotify,
+  navigationStore,
 }: SignalAppProps) {
-  const [view, setView] = useState<View>(initialView);
+  const [view, setView] = useState<View>(() => navigationStore?.readView() ?? initialView);
   const [sidebarOpen, setSidebarOpen] = useState(false);
   const dark = useShellDarkMode(defaultTheme);
   const [selected, setSelected] = useState<Opportunity | null>(null);
@@ -177,7 +180,18 @@ export function SignalApp({
   const changeView = (next: View) => {
     setView(next);
     setSidebarOpen(false);
+    void navigationStore?.writeView(next).catch(() => undefined);
   };
+
+  useEffect(() => {
+    if (!navigationStore) return;
+    if (!navigationStore.readView()) void navigationStore.writeView(view, { replace: true }).catch(() => undefined);
+    return navigationStore.subscribe((nextView) => {
+      if (!nextView) return;
+      setView(nextView);
+      setSidebarOpen(false);
+    });
+  }, [navigationStore]);
 
   const toggleWatch = (id: number) => {
     const isWatched = watched.includes(id);

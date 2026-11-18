@@ -18,6 +18,7 @@ import type {
   SourceType,
   Workspace,
 } from "./research-api";
+import type { ResearchNavigationStore } from "./research-navigation";
 import { Icon, type IconName, type ResearchView, type ThemeMode, useShellDarkMode } from "./signal-app";
 
 export type ResearchSelectionStore = {
@@ -30,6 +31,7 @@ export type ResearchSelectionStore = {
 type LiveResearchAppProps = {
   api: ResearchApiClient;
   selectionStore?: ResearchSelectionStore;
+  navigationStore?: ResearchNavigationStore;
   initialView?: ResearchView;
   defaultTheme?: ThemeMode;
   userName?: string;
@@ -136,6 +138,7 @@ function Metric({ icon, tone, label, value, note }: { icon: IconName; tone?: str
 export function LiveResearchApp({
   api,
   selectionStore,
+  navigationStore,
   initialView = "overview",
   defaultTheme = "auto",
   userName = "Researcher",
@@ -144,7 +147,7 @@ export function LiveResearchApp({
 }: LiveResearchAppProps) {
   const dark = useShellDarkMode(defaultTheme);
   const initialized = useRef(false);
-  const [view, setView] = useState<ResearchView>(initialView);
+  const [view, setView] = useState<ResearchView>(() => navigationStore?.readView() ?? initialView);
   const [sidebarOpen, setSidebarOpen] = useState(false);
   const [workspaces, setWorkspaces] = useState<Workspace[]>([]);
   const [workspaceId, setWorkspaceId] = useState("");
@@ -167,6 +170,8 @@ export function LiveResearchApp({
   const [localToasts, setLocalToasts] = useState<string[]>([]);
   const selectionRef = useRef({ workspaceId, projectId });
   selectionRef.current = { workspaceId, projectId };
+  const viewRef = useRef(view);
+  viewRef.current = view;
 
   const notify = (message: string) => {
     if (onNotify) return onNotify(message);
@@ -269,6 +274,18 @@ export function LiveResearchApp({
     initialized.current = true;
     void bootstrap();
   }, []);
+
+  useEffect(() => {
+    if (!navigationStore) return;
+    if (!navigationStore.readView()) {
+      void navigationStore.writeView(viewRef.current, { replace: true }).catch((caught) => setError(messageOf(caught)));
+    }
+    return navigationStore.subscribe((nextView) => {
+      if (!nextView || nextView === viewRef.current) return;
+      setView(nextView);
+      setSidebarOpen(false);
+    });
+  }, [navigationStore]);
 
   useEffect(() => {
     if (!pendingQuestion) return;
@@ -474,6 +491,16 @@ export function LiveResearchApp({
     } catch (caught) { setError(messageOf(caught)); } finally { setBusy(false); }
   };
 
+  const changeView = (nextView: ResearchView) => {
+    if (nextView === viewRef.current) {
+      setSidebarOpen(false);
+      return;
+    }
+    setView(nextView);
+    setSidebarOpen(false);
+    void navigationStore?.writeView(nextView).catch((caught) => setError(messageOf(caught)));
+  };
+
   const initials = userName.split(/\s+/).filter(Boolean).slice(0, 2).map((part) => part[0]).join("").toUpperCase() || "SS";
   const latestRun = live.runs[0] ?? null;
 
@@ -487,7 +514,7 @@ export function LiveResearchApp({
           <button className="icon-button mobile-only" onClick={() => setSidebarOpen(false)} aria-label="Close menu"><Icon name="close"/></button>
         </div>
         <nav className="nav-stack" aria-label="Primary navigation">
-          {navigation.map(([key, label, icon]) => <button className={`nav-item ${view === key ? "active" : ""}`} onClick={() => { setView(key); setSidebarOpen(false); }} key={key}><Icon name={icon}/><span>{label}</span>{key === "sources" && live.tasks.length > 0 ? <b>{live.tasks.length}</b> : key === "signals" && live.artifacts.length > 0 ? <i>{live.artifacts.length}</i> : null}</button>)}
+          {navigation.map(([key, label, icon]) => <button className={`nav-item ${view === key ? "active" : ""}`} onClick={() => changeView(key)} key={key}><Icon name={icon}/><span>{label}</span>{key === "sources" && live.tasks.length > 0 ? <b>{live.tasks.length}</b> : key === "signals" && live.artifacts.length > 0 ? <i>{live.artifacts.length}</i> : null}</button>)}
         </nav>
         <div className="sidebar-actions">
           <button className="button primary sidebar-new-research" onClick={() => selectedProject ? setTaskDialog(true) : openProjectCreation()}><Icon name="plus"/>{selectedProject ? "New task" : "New project"}</button>
@@ -511,7 +538,7 @@ export function LiveResearchApp({
           {error && <div className="error-banner"><strong>Research request failed</strong><span>{error}</span><button onClick={() => setError("")} aria-label="Dismiss error"><Icon name="close"/></button></div>}
           {loading && <div className="loading-line"><span/></div>}
           {!selectedProject && !loading ? <EmptyProject onCreate={openProjectCreation}/> : null}
-          {selectedProject && view === "overview" ? <Overview project={selectedProject} live={live} onNewTask={() => setTaskDialog(true)} onViewTasks={() => setView("sources")}/> : null}
+          {selectedProject && view === "overview" ? <Overview project={selectedProject} live={live} onNewTask={() => setTaskDialog(true)} onViewTasks={() => changeView("sources")}/> : null}
           {view === "projects" ? <Projects projects={projects} selectedId={projectId} onSelect={(id) => void chooseProject(id)} onCreate={openProjectCreation}/> : null}
           {selectedProject && view === "sources" ? <Tasks tasks={live.tasks} runs={live.runs} busy={busy} onCreate={() => setTaskDialog(true)} onRun={(task) => void runTask(task)} onToggle={(task) => void toggleTask(task)}/> : null}
           {selectedProject && view === "programs" ? <Programs programs={live.programs} busy={busy} onCreate={() => setProgramDialog(true)} onStatus={(program, status) => void changeProgramStatus(program, status)} onOpen={(program) => void openProgramActivity(program)}/> : null}
@@ -577,7 +604,7 @@ export function LiveResearchApp({
       try {
         await api.createResearchProgram(workspaceId, selectedProject.id, input as unknown as JsonObject);
         setProgramDialog(false);
-        setView("programs");
+        changeView("programs");
         await refreshProject();
         notify("Continuous research program started");
       } catch (caught) { setError(messageOf(caught)); } finally { setBusy(false); }
@@ -588,7 +615,7 @@ export function LiveResearchApp({
       try {
         const created = await api.createInvestigation(workspaceId, selectedProject.id, input as unknown as JsonObject);
         setInvestigationSeed(null);
-        setView("investigations");
+        changeView("investigations");
         await refreshProject();
         notify(created.status === "partial" ? "Investigation created with queue warnings" : "Investigation started");
         window.setTimeout(() => void refreshProject().catch(() => undefined), 2500);
