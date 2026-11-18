@@ -223,11 +223,12 @@ export type QuestionSummary = {
   answer_text: string | null;
   model_ref: string | null;
   confidence: number | null;
+  source?: "openwebui" | "processing-ledger";
 };
 
 export type QuestionResult = {
   question: QuestionSummary;
-  answer: { id: string; answer_text: string; model_ref: string; confidence: number; status: string } | null;
+  answer: { id: string; answer_text: string; model_ref: string; confidence: number; status: string; source?: "openwebui" } | null;
   citations: Array<{
     ordinal: number;
     claim_text: string | null;

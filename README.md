@@ -50,7 +50,8 @@ The first live workflow supports:
 - configuring manual-note, public-web, public-api, and RSS/Atom collection tasks;
 - manual, interval, and cron scheduling plus run-now;
 - collection run history, immutable artifacts, summaries, concepts, and feedback classifications;
-- evidence-grounded questions with source citations.
+- evidence-grounded questions whose displayed history, answers, and citation
+  payloads come from the authenticated user's OpenWebUI chats.
 - reusable investigations that expand an artifact, finding, entity, or topic
   into bounded child tasks and display their lineage and progress;
 - an initial product-landscape recipe that collects similar Apple applications,
