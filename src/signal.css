@@ -406,6 +406,12 @@ textarea.form-control { height: 76px; padding-top: 10px; resize: vertical; }
 .question-row:hover { background: var(--surface-muted); }
 .question-row strong { display: block; font-size: 10px; }
 .question-row small { display: block; margin-top: 4px; color: var(--muted); font-size: 8px; }
+.answer-loading { display: flex; gap: 16px; align-items: flex-start; margin: 18px; padding: 20px; border: 1px solid var(--line); border-radius: 14px; background: var(--brand-soft); }
+.answer-loading-spinner { flex: 0 0 auto; width: 28px; height: 28px; border: 3px solid var(--line); border-top-color: var(--brand); border-radius: 50%; animation: answer-loading-spin .85s linear infinite; }
+.answer-loading strong { display: block; color: var(--ink); font-size: 11px; }
+.answer-loading p { margin: 7px 0; color: var(--ink); font-size: 10px; line-height: 1.55; }
+.answer-loading small { color: var(--muted); font-size: 8px; line-height: 1.5; }
+@keyframes answer-loading-spin { to { transform: rotate(360deg); } }
 .answer-body { padding: 18px; }
 .answer-text { margin: 0 0 20px; white-space: pre-wrap; color: var(--ink); font-size: 11px; line-height: 1.75; }
 .task-dialog { width: min(620px, calc(100vw - 32px)); }

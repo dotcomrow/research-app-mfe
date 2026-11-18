@@ -60,6 +60,13 @@ type InvestigationSeed = {
   parentInvestigationId?: string;
 };
 
+type PendingQuestion = {
+  questionId: string;
+  questionText: string;
+  workspaceId: string;
+  projectId: string;
+};
+
 const navigation: Array<[ResearchView, string, IconName]> = [
   ["overview", "Overview", "overview"],
   ["projects", "Research projects", "folder"],
@@ -107,6 +114,10 @@ function messageOf(error: unknown): string {
   return error instanceof Error ? error.message : "The research service could not complete the request.";
 }
 
+function isPendingQuestionStatus(status: string): boolean {
+  return ["queued", "running", "retrieving", "answering", "processing"].includes(status.toLowerCase());
+}
+
 function PageHead({ kicker, title, description, action }: { kicker: string; title: string; description: string; action?: ReactNode }) {
   return <div className="page-head"><div><div className="section-kicker">{kicker}</div><h1>{title}</h1><p>{description}</p></div>{action}</div>;
 }
@@ -143,6 +154,7 @@ export function LiveResearchApp({
   const [investigationRecipes, setInvestigationRecipes] = useState<InvestigationRecipe[]>([]);
   const [live, setLive] = useState<LiveState>(emptyLiveState);
   const [answer, setAnswer] = useState<QuestionResult | null>(null);
+  const [pendingQuestion, setPendingQuestion] = useState<PendingQuestion | null>(null);
   const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
@@ -153,6 +165,8 @@ export function LiveResearchApp({
   const [programDialog, setProgramDialog] = useState(false);
   const [programActivity, setProgramActivity] = useState<{ program: ResearchProgram; frontier: DiscoveryFrontierEntry[] } | null>(null);
   const [localToasts, setLocalToasts] = useState<string[]>([]);
+  const selectionRef = useRef({ workspaceId, projectId });
+  selectionRef.current = { workspaceId, projectId };
 
   const notify = (message: string) => {
     if (onNotify) return onNotify(message);
@@ -177,6 +191,15 @@ export function LiveResearchApp({
       api.listObservations(nextWorkspaceId, nextProjectId),
       api.listQuestions(nextWorkspaceId, nextProjectId),
     ]);
+    const processingQuestion = questions.find((question) => isPendingQuestionStatus(question.status));
+    if (processingQuestion) {
+      setPendingQuestion((current) => current ?? {
+        questionId: processingQuestion.id,
+        questionText: processingQuestion.question_text,
+        workspaceId: nextWorkspaceId,
+        projectId: nextProjectId,
+      });
+    }
     // These capabilities were added after the core research workspace. Keep the
     // project usable while a newly published API contract propagates through
     // Gravitee and Hasura during a rolling deployment.
@@ -247,6 +270,61 @@ export function LiveResearchApp({
     void bootstrap();
   }, []);
 
+  useEffect(() => {
+    if (!pendingQuestion) return;
+
+    let cancelled = false;
+    let pollTimer: number | undefined;
+
+    const poll = async () => {
+      try {
+        const result = await api.getQuestion(pendingQuestion.workspaceId, pendingQuestion.questionId);
+        if (cancelled) return;
+
+        const currentSelection = selectionRef.current;
+        const questionBelongsToCurrentProject = currentSelection.workspaceId === pendingQuestion.workspaceId
+          && currentSelection.projectId === pendingQuestion.projectId;
+        if (questionBelongsToCurrentProject) {
+          setLive((current) => ({
+            ...current,
+            questions: [result.question, ...current.questions.filter((question) => question.id !== result.question.id)],
+          }));
+        }
+
+        const status = result.question.status.toLowerCase();
+        const answerReady = status === "answered" && result.answer !== null;
+        if (answerReady || status === "failed") {
+          if (questionBelongsToCurrentProject) {
+            await refreshProject(pendingQuestion.workspaceId, pendingQuestion.projectId);
+            if (cancelled) return;
+            setLive((current) => ({
+              ...current,
+              questions: [result.question, ...current.questions.filter((question) => question.id !== result.question.id)],
+            }));
+            setAnswer(result);
+          }
+          if (status === "failed") {
+            setError("The research question failed before an answer was returned.");
+          } else {
+            notify("Research answer is ready");
+          }
+          setPendingQuestion((current) => current?.questionId === pendingQuestion.questionId ? null : current);
+          return;
+        }
+      } catch (caught) {
+        if (!cancelled) setError(messageOf(caught));
+      }
+
+      if (!cancelled) pollTimer = window.setTimeout(() => void poll(), 1600);
+    };
+
+    pollTimer = window.setTimeout(() => void poll(), 800);
+    return () => {
+      cancelled = true;
+      if (pollTimer !== undefined) window.clearTimeout(pollTimer);
+    };
+  }, [pendingQuestion?.questionId]);
+
   const chooseProject = async (nextProjectId: string) => {
     setProjectId(nextProjectId);
     setAnswer(null);
@@ -314,24 +392,35 @@ export function LiveResearchApp({
   };
 
   const ask = async (question: string) => {
-    if (!selectedProject) return;
+    if (!selectedProject || pendingQuestion) return;
     setBusy(true);
     setError("");
     try {
       const queued = await api.askQuestion(workspaceId, selectedProject.id, question);
+      const queuedQuestion: QuestionSummary = {
+        id: queued.questionId,
+        question_text: question,
+        status: queued.status,
+        created_at: new Date().toISOString(),
+        answered_at: null,
+        answer_id: null,
+        answer_text: null,
+        model_ref: null,
+        confidence: null,
+        source: "openwebui",
+      };
+      setAnswer(null);
+      setLive((current) => ({
+        ...current,
+        questions: [queuedQuestion, ...current.questions.filter((item) => item.id !== queued.questionId)],
+      }));
+      setPendingQuestion({
+        questionId: queued.questionId,
+        questionText: question,
+        workspaceId,
+        projectId: selectedProject.id,
+      });
       notify("Research question queued");
-      for (let attempt = 0; attempt < 30; attempt += 1) {
-        await new Promise((resolve) => window.setTimeout(resolve, attempt === 0 ? 800 : 1600));
-        const result = await api.getQuestion(workspaceId, queued.questionId);
-        if (["answered", "failed"].includes(result.question.status)) {
-          setAnswer(result);
-          await refreshProject();
-          setBusy(false);
-          return;
-        }
-      }
-      await refreshProject();
-      notify("The answer is still processing; refresh shortly.");
     } catch (caught) {
       setError(messageOf(caught));
     } finally {
@@ -429,7 +518,7 @@ export function LiveResearchApp({
           {selectedProject && view === "signals" ? <Evidence artifacts={live.artifacts} concepts={live.concepts} onInvestigate={(artifact) => openInvestigation({ targetKind: "artifact", targetId: artifact.id, targetName: artifact.title || "Collected source", targetUri: artifact.canonical_url || undefined, parentInvestigationId: artifact.investigation_id || undefined })}/> : null}
           {selectedProject && view === "opportunities" ? <Findings observations={live.observations} onInvestigate={(item) => openInvestigation({ targetKind: "observation", targetId: item.id, targetName: item.entity_name || item.label || item.observation_type, targetUri: item.canonical_url || undefined })}/> : null}
           {selectedProject && view === "investigations" ? <Investigations investigations={live.investigations} onCreate={() => openInvestigation()}/> : null}
-          {selectedProject && view === "reports" ? <Answers questions={live.questions} active={answer} busy={busy} onAsk={(question) => void ask(question)} onOpen={(id) => void openQuestion(id)}/> : null}
+          {selectedProject && view === "reports" ? <Answers questions={live.questions} active={answer} pending={pendingQuestion} busy={busy} onAsk={(question) => void ask(question)} onOpen={(id) => void openQuestion(id)}/> : null}
         </section>
       </main>
     </div>
@@ -629,10 +718,10 @@ function InvestigationDialog({ recipes, seed, busy, onClose, onSubmit }: {
   return <div className="modal-layer" onMouseDown={(event) => event.target === event.currentTarget && onClose()}><section className="research-dialog modal-open task-dialog" role="dialog" aria-modal="true" aria-label="Start investigation"><div className="modal-head"><div><h2>Investigate a research result</h2><p>Create a bounded child-research plan with full lineage back to this target.</p></div><button className="icon-button" onClick={onClose} aria-label="Close"><Icon name="close"/></button></div><form className="form-body" onSubmit={(event) => { event.preventDefault(); if (!selected || !targetName.trim()) return; onSubmit({ recipeKey: selected.recipe_key, recipeVersion: selected.version, targetKind, targetId: seed.targetId, targetName: targetName.trim(), targetUri: targetUri.trim() || undefined, parentInvestigationId: seed.parentInvestigationId, maxDepth, runNow }); }}><div className="form-row"><label htmlFor="investigation-recipe">RESEARCH RECIPE</label><select id="investigation-recipe" className="form-control" value={recipeValue} onChange={(event) => setRecipeValue(event.target.value)}>{recipes.map((recipe) => <option value={`${recipe.recipe_key}@${recipe.version}`} key={`${recipe.recipe_key}@${recipe.version}`}>{recipe.name}</option>)}</select>{selected?.description ? <small className="field-help">{selected.description}</small> : null}</div><div className="form-split"><div className="form-row"><label htmlFor="investigation-target-kind">TARGET TYPE</label><select id="investigation-target-kind" className="form-control" value={targetKind} onChange={(event) => setTargetKind(event.target.value as InvestigationSeed["targetKind"])}><option value="topic">Topic or product</option><option value="entity">Entity</option><option value="finding">Finding</option><option value="observation">Observation</option><option value="artifact">Collected source</option></select></div><div className="form-row"><label htmlFor="investigation-depth">MAXIMUM DEPTH</label><select id="investigation-depth" className="form-control" value={maxDepth} onChange={(event) => setMaxDepth(Number(event.target.value))}><option value={0}>This target only</option><option value={1}>One child level</option><option value={2}>Two child levels</option><option value={3}>Three child levels</option></select></div></div><div className="form-row"><label htmlFor="investigation-target">TARGET NAME OR SEARCH TERM</label><input id="investigation-target" className="form-control" value={targetName} onChange={(event) => setTargetName(event.target.value)} placeholder="Product, website, company, topic, or result" required autoFocus/></div><div className="form-row"><label htmlFor="investigation-uri">TARGET URL — OPTIONAL</label><input id="investigation-uri" type="url" className="form-control" value={targetUri} onChange={(event) => setTargetUri(event.target.value)} placeholder="https://example.com"/></div><label className="checkbox-row"><input type="checkbox" checked={runNow} onChange={(event) => setRunNow(event.target.checked)}/><span>Create and run the child research tasks immediately</span></label><div className="form-actions"><button type="button" className="button subtle" onClick={onClose}>Cancel</button><button className="button primary" disabled={busy || !selected}><Icon name="search"/>{busy ? "Starting…" : "Start investigation"}</button></div></form></section></div>;
 }
 
-function Answers({ questions, active, busy, onAsk, onOpen }: { questions: QuestionSummary[]; active: QuestionResult | null; busy: boolean; onAsk: (question: string) => void; onOpen: (id: string) => void }) {
+function Answers({ questions, active, pending, busy, onAsk, onOpen }: { questions: QuestionSummary[]; active: QuestionResult | null; pending: PendingQuestion | null; busy: boolean; onAsk: (question: string) => void; onOpen: (id: string) => void }) {
   const [question, setQuestion] = useState("");
   const submit = (event: FormEvent) => { event.preventDefault(); const value = question.trim(); if (value) { onAsk(value); setQuestion(""); } };
-  return <><PageHead kicker="Evidence-grounded research" title="Ask the collected evidence a focused question." description="Question and answer history comes from your user-owned OpenWebUI chats. Evidence citations are saved with each research chat; insufficient evidence produces an explicit limitation."/><div className="answer-layout"><section className="panel"><form className="question-form" onSubmit={submit}><label htmlFor="research-question-live">QUESTION</label><textarea id="research-question-live" className="form-control" value={question} onChange={(event) => setQuestion(event.target.value)} placeholder="What complaints and requested features recur most often?" required/><div className="form-actions"><button className="button primary" disabled={busy || question.trim().length < 3}><Icon name="spark"/>{busy ? "Researching…" : "Ask evidence"}</button></div></form><div className="panel-head"><div><h2>OpenWebUI history</h2><p>Open a saved answer to inspect its evidence citations.</p></div></div><div className="question-list">{questions.length === 0 ? <div className="empty-state"><strong>No saved research chats yet</strong>Ask after collecting at least one artifact.</div> : questions.map((item) => <button className="question-row" onClick={() => onOpen(item.id)} key={item.id}><span><strong>{item.question_text}</strong><small>{formatTime(item.created_at)} · OpenWebUI</small></span><Status value={item.status}/></button>)}</div></section><section className="panel answer-panel"><div className="panel-head"><div><h2>Answer</h2><p>Loaded from your OpenWebUI research history.</p></div></div>{active?.answer ? <div className="answer-body"><p className="answer-text">{active.answer.answer_text}</p><div className="section-kicker">Citations</div>{active.citations.map((citation) => <div className="evidence-quote" key={`${citation.evidence_item_id}-${citation.ordinal}`}><p><strong>[{citation.ordinal}]</strong> {citation.excerpt || citation.claim_text || "Supporting evidence"}</p><span>{citation.artifact_title || "Source artifact"}{citation.canonical_url ? <> · <a href={citation.canonical_url} target="_blank" rel="noreferrer">Open source ↗</a></> : null}</span></div>)}</div> : <div className="empty-state"><strong>Select or ask a question</strong>The OpenWebUI answer and its citations will appear here.</div>}</section></div></>;
+  return <><PageHead kicker="Evidence-grounded research" title="Ask the collected evidence a focused question." description="Question and answer history comes from your user-owned OpenWebUI chats. Evidence citations are saved with each research chat; insufficient evidence produces an explicit limitation."/><div className="answer-layout"><section className="panel"><form className="question-form" onSubmit={submit}><label htmlFor="research-question-live">QUESTION</label><textarea id="research-question-live" className="form-control" value={question} onChange={(event) => setQuestion(event.target.value)} placeholder="What complaints and requested features recur most often?" required/><div className="form-actions"><button className="button primary" disabled={Boolean(pending) || busy || question.trim().length < 3}><Icon name="spark"/>{pending ? "Researching…" : "Ask evidence"}</button></div></form><div className="panel-head"><div><h2>OpenWebUI history</h2><p>Open a saved answer to inspect its evidence citations.</p></div></div><div className="question-list">{questions.length === 0 ? <div className="empty-state"><strong>No saved research chats yet</strong>Ask after collecting at least one artifact.</div> : questions.map((item) => <button className="question-row" onClick={() => onOpen(item.id)} key={item.id}><span><strong>{item.question_text}</strong><small>{formatTime(item.created_at)} · OpenWebUI</small></span><Status value={item.status}/></button>)}</div></section><section className="panel answer-panel"><div className="panel-head"><div><h2>Answer</h2><p>Loaded from your OpenWebUI research history.</p></div></div>{pending ? <div className="answer-loading" role="status" aria-live="polite"><span className="answer-loading-spinner" aria-hidden="true"/><div><strong>Researching your evidence</strong><p>{pending.questionText}</p><small>You can continue using the rest of the app while OpenWebUI prepares this answer.</small></div></div> : active?.answer ? <div className="answer-body"><p className="answer-text">{active.answer.answer_text}</p><div className="section-kicker">Citations</div>{active.citations.map((citation) => <div className="evidence-quote" key={`${citation.evidence_item_id}-${citation.ordinal}`}><p><strong>[{citation.ordinal}]</strong> {citation.excerpt || citation.claim_text || "Supporting evidence"}</p><span>{citation.artifact_title || "Source artifact"}{citation.canonical_url ? <> · <a href={citation.canonical_url} target="_blank" rel="noreferrer">Open source ↗</a></> : null}</span></div>)}</div> : <div className="empty-state"><strong>Select or ask a question</strong>The OpenWebUI answer and its citations will appear here.</div>}</section></div></>;
 }
 
 function WorkspaceDialog({ busy, onSubmit }: { busy: boolean; onSubmit: (name: string) => void }) {
