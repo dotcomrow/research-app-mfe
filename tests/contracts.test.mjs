@@ -14,6 +14,7 @@ test("contract, definition, and Directus seed share the stable module identity",
   assert.deepEqual(graphql.configuration.targets, ["platform-graphql"]);
   assert.equal(graphql.configuration.platformGraphqlHasuraExchange, true);
   assert.equal(manifest.capabilities.some((capability) => capability.name === "http"), false);
+  assert.deepEqual(manifest.security.requiredRoles, ["research_application_users"]);
 });
 
 test("research actions use the shell-owned shared GraphQL WebSocket", async () => {

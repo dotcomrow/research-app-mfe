@@ -33,7 +33,7 @@ Production artifacts are written to `dist/`: the JavaScript bundle and source ma
 
 - Module key: `mfe-research-intelligence`
 - Component type: `mfe.research.intelligence`
-- Expected application role: `research_app_user`
+- Required Google group / Suncoast membership role: `research_application_users`
 - Shell contract package: `@dotcomrow/shell-contract` 0.8.0
 - Contract protocol: 1.5.0 through the next major version
 

@@ -70,7 +70,7 @@
   },
   "security": {
     "trust": "first-party",
-    "requiredRoles": ["research_app_user"],
+    "requiredRoles": ["research_application_users"],
     "handlesSensitiveData": true
   },
   "lifecycle": {
