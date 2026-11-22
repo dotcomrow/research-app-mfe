@@ -11,6 +11,7 @@ const researchViews = new Set<ResearchView>([
   "programs",
   "investigations",
   "reports",
+  "preferences",
 ]);
 
 export type ResearchNavigationStore = {

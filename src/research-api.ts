@@ -24,6 +24,67 @@ export type Project = {
   artifact_count: number;
   evidence_count?: number;
   observation_count: number;
+  finding_count: number;
+};
+
+export type ProjectDeletionImpact = {
+  project_id: string;
+  project_key: string;
+  project_name: string;
+  task_count: number;
+  run_count: number;
+  artifact_count: number;
+  external_object_count: number;
+  evidence_count: number;
+  observation_count: number;
+  finding_count: number;
+  question_count: number;
+  investigation_count: number;
+  program_count: number;
+  policy_rule_count: number;
+};
+
+export type PolicyRuleConditions = {
+  minimum_complaints: number;
+  minimum_feature_requests: number;
+  minimum_strengths: number;
+  minimum_distinct_sources: number;
+  minimum_rating_count: number;
+  maximum_rating: number | null;
+  minimum_engagement_score: number;
+  source_types: string[];
+};
+
+export type PolicyRuleActions = {
+  base_score: number;
+  complaint_weight: number;
+  feature_request_weight: number;
+  source_weight: number;
+  strength_weight: number;
+  maximum_score_contribution: number;
+  priority: number;
+  revisit_hours: number;
+  minimum_confidence: number | null;
+  use_ai_summary: boolean | null;
+  promote_immediately: boolean;
+  reason: string;
+};
+
+export type ProjectPolicyRule = {
+  id: string;
+  workspace_id: string;
+  project_id: string;
+  rule_key: string;
+  name: string;
+  description: string | null;
+  decision_point: string;
+  status: "active" | "disabled";
+  sort_order: number;
+  conditions: PolicyRuleConditions;
+  actions: PolicyRuleActions;
+  version: number;
+  created_at: string;
+  updated_at: string;
 };
 
 export type SourceType = {
@@ -127,6 +188,36 @@ export type Observation = {
   evidence_item_id: string | null;
   artifact_title: string | null;
   canonical_url: string | null;
+};
+
+export type OpportunityEvidence = {
+  id: string;
+  excerpt: string | null;
+  confidence: number;
+  artifact_title: string | null;
+  canonical_url: string | null;
+  source_name: string;
+  source_type_key: string;
+  weight: number;
+  rationale: string | null;
+};
+
+export type Opportunity = {
+  id: string;
+  finding_type: string;
+  title: string;
+  thesis: string | null;
+  status: string;
+  priority: string | null;
+  current_score: number | null;
+  score_version: string | null;
+  evidence_count: number;
+  metrics: JsonValue;
+  first_seen_at: string;
+  last_seen_at: string;
+  created_at: string;
+  updated_at: string;
+  evidence: OpportunityEvidence[];
 };
 
 export type InvestigationRecipe = {
@@ -323,6 +414,34 @@ export function createResearchApiClient(runtime: ShellRuntimeV1) {
     }) => (await request<{ project: Project }>("createProject", { workspaceId, body: input })).project,
     getProject: async (workspaceId: string, projectId: string) =>
       (await request<{ project: Project }>("getProject", { workspaceId, path: { projectId } })).project,
+    getProjectDeletionImpact: async (workspaceId: string, projectId: string) =>
+      request<{ impact: ProjectDeletionImpact; externalObjectsRetained: boolean }>("getProjectDeletionImpact", {
+        workspaceId, path: { projectId },
+      }),
+    deleteProject: async (workspaceId: string, projectId: string, confirmation: string) =>
+      request<{ deletedProjectId: string; impact: ProjectDeletionImpact; externalObjectsRetained: boolean; orphanedSourceConnectionsRemoved: number }>("deleteProject", {
+        workspaceId, path: { projectId }, body: { confirmation },
+      }),
+    listProjectPolicyRules: async (workspaceId: string, projectId: string) =>
+      (await request<{ rules: ProjectPolicyRule[] }>("listProjectPolicyRules", {
+        workspaceId, path: { projectId },
+      })).rules,
+    createProjectPolicyRule: async (workspaceId: string, projectId: string, input: JsonObject) =>
+      (await request<{ rule: ProjectPolicyRule }>("createProjectPolicyRule", {
+        workspaceId, path: { projectId }, body: input,
+      })).rule,
+    updateProjectPolicyRule: async (workspaceId: string, projectId: string, ruleId: string, input: JsonObject) =>
+      (await request<{ rule: ProjectPolicyRule }>("updateProjectPolicyRule", {
+        workspaceId, path: { projectId, ruleId }, body: input,
+      })).rule,
+    deleteProjectPolicyRule: async (workspaceId: string, projectId: string, ruleId: string, expectedVersion: number) =>
+      request<{ deletedRuleId: string; version: number }>("deleteProjectPolicyRule", {
+        workspaceId, path: { projectId, ruleId }, body: { expectedVersion },
+      }),
+    reevaluateProjectPolicy: async (workspaceId: string, projectId: string) =>
+      request<{ batchId: string; artifactsQueued: number; queueErrors: string[] }>("reevaluateProjectPolicy", {
+        workspaceId, path: { projectId }, body: { limit: 5000 },
+      }),
     listSourceTypes: async (workspaceId: string) =>
       (await request<{ sourceTypes: SourceType[] }>("listSourceTypes", { workspaceId })).sourceTypes,
     listInvestigationRecipes: async (workspaceId: string) =>
@@ -373,6 +492,8 @@ export function createResearchApiClient(runtime: ShellRuntimeV1) {
       (await request<{ concepts: Concept[] }>("listConcepts", { workspaceId, path: { projectId } })).concepts,
     listObservations: async (workspaceId: string, projectId: string) =>
       (await request<{ observations: Observation[] }>("listObservations", { workspaceId, path: { projectId }, query: { limit: 200 } })).observations,
+    listOpportunities: async (workspaceId: string, projectId: string) =>
+      (await request<{ opportunities: Opportunity[] }>("listOpportunities", { workspaceId, path: { projectId } })).opportunities,
     listQuestions: async (workspaceId: string, projectId: string) =>
       (await request<{ questions: QuestionSummary[] }>("listQuestions", { workspaceId, path: { projectId } })).questions,
     askQuestion: async (workspaceId: string, projectId: string, question: string) =>

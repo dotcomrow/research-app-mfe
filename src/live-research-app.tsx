@@ -9,7 +9,10 @@ import type {
   Investigation,
   InvestigationRecipe,
   Observation,
+  Opportunity,
   Project,
+  ProjectDeletionImpact,
+  ProjectPolicyRule,
   QuestionResult,
   QuestionSummary,
   ResearchApiClient,
@@ -45,13 +48,15 @@ type LiveState = {
   artifacts: Artifact[];
   concepts: Concept[];
   observations: Observation[];
+  opportunities: Opportunity[];
   questions: QuestionSummary[];
   investigations: Investigation[];
   programs: ResearchProgram[];
+  policyRules: ProjectPolicyRule[];
 };
 
 const emptyLiveState: LiveState = {
-  tasks: [], runs: [], artifacts: [], concepts: [], observations: [], questions: [], investigations: [], programs: [],
+  tasks: [], runs: [], artifacts: [], concepts: [], observations: [], opportunities: [], questions: [], investigations: [], programs: [], policyRules: [],
 };
 
 type InvestigationSeed = {
@@ -78,6 +83,7 @@ const navigation: Array<[ResearchView, string, IconName]> = [
   ["signals", "Evidence & signals", "pulse"],
   ["opportunities", "Findings", "spark"],
   ["reports", "Research answers", "report"],
+  ["preferences", "Rules & tuning", "more"],
 ];
 
 const viewLabels: Record<ResearchView, string> = {
@@ -89,6 +95,7 @@ const viewLabels: Record<ResearchView, string> = {
   programs: "Continuous scanning",
   investigations: "Investigations",
   reports: "Research answers",
+  preferences: "Rules & tuning",
 };
 
 function toKey(value: string): string {
@@ -163,10 +170,12 @@ export function LiveResearchApp({
   const [error, setError] = useState("");
   const [workspaceDialog, setWorkspaceDialog] = useState(false);
   const [projectDialog, setProjectDialog] = useState(false);
+  const [projectDeletion, setProjectDeletion] = useState<{ project: Project; impact: ProjectDeletionImpact } | null>(null);
   const [taskDialog, setTaskDialog] = useState(false);
   const [investigationSeed, setInvestigationSeed] = useState<InvestigationSeed | null>(null);
   const [programDialog, setProgramDialog] = useState(false);
   const [programActivity, setProgramActivity] = useState<{ program: ResearchProgram; frontier: DiscoveryFrontierEntry[] } | null>(null);
+  const [ruleEditor, setRuleEditor] = useState<ProjectPolicyRule | "new" | null>(null);
   const [localToasts, setLocalToasts] = useState<string[]>([]);
   const selectionRef = useRef({ workspaceId, projectId });
   selectionRef.current = { workspaceId, projectId };
@@ -181,19 +190,21 @@ export function LiveResearchApp({
 
   const selectedWorkspace = workspaces.find((workspace) => workspace.id === workspaceId) ?? null;
   const selectedProject = projects.find((project) => project.id === projectId) ?? null;
+  const canManageProjects = selectedWorkspace?.workspace_role === "owner" || selectedWorkspace?.workspace_role === "administrator";
 
   const refreshProject = async (nextWorkspaceId = workspaceId, nextProjectId = projectId) => {
     if (!nextWorkspaceId || !nextProjectId) {
       setLive(emptyLiveState);
       return;
     }
-    const [project, tasks, runs, artifacts, concepts, observations, questions] = await Promise.all([
+    const [project, tasks, runs, artifacts, concepts, observations, opportunities, questions] = await Promise.all([
       api.getProject(nextWorkspaceId, nextProjectId),
       api.listTasks(nextWorkspaceId, nextProjectId),
       api.listRuns(nextWorkspaceId, nextProjectId),
       api.listArtifacts(nextWorkspaceId, nextProjectId),
       api.listConcepts(nextWorkspaceId, nextProjectId),
       api.listObservations(nextWorkspaceId, nextProjectId),
+      api.listOpportunities(nextWorkspaceId, nextProjectId),
       api.listQuestions(nextWorkspaceId, nextProjectId),
     ]);
     const processingQuestion = questions.find((question) => isPendingQuestionStatus(question.status));
@@ -208,12 +219,13 @@ export function LiveResearchApp({
     // These capabilities were added after the core research workspace. Keep the
     // project usable while a newly published API contract propagates through
     // Gravitee and Hasura during a rolling deployment.
-    const [investigations, programs] = await Promise.all([
+    const [investigations, programs, policyRules] = await Promise.all([
       api.listInvestigations(nextWorkspaceId, nextProjectId).catch(() => [] as Investigation[]),
       api.listResearchPrograms(nextWorkspaceId, nextProjectId).catch(() => [] as ResearchProgram[]),
+      api.listProjectPolicyRules(nextWorkspaceId, nextProjectId).catch(() => [] as ProjectPolicyRule[]),
     ]);
     setProjects((items) => items.map((item) => item.id === project.id ? project : item));
-    setLive({ tasks, runs, artifacts, concepts, observations, questions, investigations, programs });
+    setLive({ tasks, runs, artifacts, concepts, observations, opportunities, questions, investigations, programs, policyRules });
   };
 
   const loadWorkspace = async (nextWorkspaceId: string, preferredProjectId?: string | null) => {
@@ -373,6 +385,45 @@ export function LiveResearchApp({
       setError(messageOf(caught));
     } finally {
       setLoading(false);
+    }
+  };
+
+  const openProjectDeletion = async (project: Project) => {
+    setBusy(true);
+    setError("");
+    try {
+      const preview = await api.getProjectDeletionImpact(workspaceId, project.id);
+      setProjectDeletion({ project, impact: preview.impact });
+    } catch (caught) {
+      setError(messageOf(caught));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const permanentlyDeleteProject = async (confirmation: string) => {
+    if (!projectDeletion) return;
+    const deletedProject = projectDeletion.project;
+    setBusy(true);
+    setError("");
+    try {
+      await api.deleteProject(workspaceId, deletedProject.id, confirmation);
+      const nextProjects = await api.listProjects(workspaceId);
+      setProjects(nextProjects);
+      setProjectDeletion(null);
+      if (deletedProject.id === projectId) {
+        const nextProject = nextProjects[0] ?? null;
+        setProjectId(nextProject?.id ?? "");
+        setAnswer(null);
+        await selectionStore?.writeProjectId(nextProject?.id ?? "");
+        if (nextProject) await refreshProject(workspaceId, nextProject.id);
+        else setLive(emptyLiveState);
+      }
+      notify(`${deletedProject.name} permanently deleted`);
+    } catch (caught) {
+      setError(messageOf(caught));
+    } finally {
+      setBusy(false);
     }
   };
 
@@ -539,13 +590,14 @@ export function LiveResearchApp({
           {loading && <div className="loading-line"><span/></div>}
           {!selectedProject && !loading ? <EmptyProject onCreate={openProjectCreation}/> : null}
           {selectedProject && view === "overview" ? <Overview project={selectedProject} live={live} onNewTask={() => setTaskDialog(true)} onViewTasks={() => changeView("sources")}/> : null}
-          {view === "projects" ? <Projects projects={projects} selectedId={projectId} onSelect={(id) => void chooseProject(id)} onCreate={openProjectCreation}/> : null}
+          {view === "projects" ? <Projects projects={projects} selectedId={projectId} canDelete={canManageProjects} busy={busy} onSelect={(id) => void chooseProject(id)} onCreate={openProjectCreation} onDelete={(project) => void openProjectDeletion(project)}/> : null}
           {selectedProject && view === "sources" ? <Tasks tasks={live.tasks} runs={live.runs} busy={busy} onCreate={() => setTaskDialog(true)} onRun={(task) => void runTask(task)} onToggle={(task) => void toggleTask(task)}/> : null}
           {selectedProject && view === "programs" ? <Programs programs={live.programs} busy={busy} onCreate={() => setProgramDialog(true)} onStatus={(program, status) => void changeProgramStatus(program, status)} onOpen={(program) => void openProgramActivity(program)}/> : null}
           {selectedProject && view === "signals" ? <Evidence artifacts={live.artifacts} concepts={live.concepts} onInvestigate={(artifact) => openInvestigation({ targetKind: "artifact", targetId: artifact.id, targetName: artifact.title || "Collected source", targetUri: artifact.canonical_url || undefined, parentInvestigationId: artifact.investigation_id || undefined })}/> : null}
-          {selectedProject && view === "opportunities" ? <Findings observations={live.observations} onInvestigate={(item) => openInvestigation({ targetKind: "observation", targetId: item.id, targetName: item.entity_name || item.label || item.observation_type, targetUri: item.canonical_url || undefined })}/> : null}
+          {selectedProject && view === "opportunities" ? <Findings opportunities={live.opportunities} observations={live.observations} onInvestigateFinding={(item) => openInvestigation({ targetKind: "finding", targetId: item.id, targetName: item.title, targetUri: item.evidence.find((evidence) => evidence.canonical_url)?.canonical_url || undefined })} onInvestigateObservation={(item) => openInvestigation({ targetKind: "observation", targetId: item.id, targetName: item.entity_name || item.label || item.observation_type, targetUri: item.canonical_url || undefined })}/> : null}
           {selectedProject && view === "investigations" ? <Investigations investigations={live.investigations} onCreate={() => openInvestigation()}/> : null}
           {selectedProject && view === "reports" ? <Answers questions={live.questions} active={answer} pending={pendingQuestion} busy={busy} onAsk={(question) => void ask(question)} onOpen={(id) => void openQuestion(id)}/> : null}
+          {selectedProject && view === "preferences" ? <PolicyRules rules={live.policyRules} canManage={canManageProjects} busy={busy} onCreate={() => setRuleEditor("new")} onReevaluate={async () => { setBusy(true); setError(""); try { const result = await api.reevaluateProjectPolicy(workspaceId, selectedProject.id); notify(`${result.artifactsQueued} analyzed artifacts queued for re-evaluation`); window.setTimeout(() => void refreshProject().catch(() => undefined), 5000); } catch (caught) { setError(messageOf(caught)); } finally { setBusy(false); } }} onEdit={(rule) => setRuleEditor(rule)} onToggle={async (rule) => { setBusy(true); setError(""); try { await api.updateProjectPolicyRule(workspaceId, selectedProject.id, rule.id, { expectedVersion: rule.version, status: rule.status === "active" ? "disabled" : "active" }); await refreshProject(); notify(`${rule.name} ${rule.status === "active" ? "disabled" : "enabled"}`); } catch (caught) { setError(messageOf(caught)); } finally { setBusy(false); } }} onDelete={async (rule) => { setBusy(true); setError(""); try { await api.deleteProjectPolicyRule(workspaceId, selectedProject.id, rule.id, rule.version); await refreshProject(); notify(`${rule.name} deleted`); } catch (caught) { setError(messageOf(caught)); } finally { setBusy(false); } }}/> : null}
         </section>
       </main>
     </div>
@@ -609,6 +661,8 @@ export function LiveResearchApp({
         notify("Continuous research program started");
       } catch (caught) { setError(messageOf(caught)); } finally { setBusy(false); }
     }}/>} 
+    {projectDeletion && <ProjectDeletionDialog project={projectDeletion.project} impact={projectDeletion.impact} busy={busy} onClose={() => setProjectDeletion(null)} onConfirm={(confirmation) => void permanentlyDeleteProject(confirmation)}/>}
+    {ruleEditor && selectedProject && <PolicyRuleDialog rule={ruleEditor === "new" ? null : ruleEditor} busy={busy} onClose={() => setRuleEditor(null)} onSubmit={async (input) => { setBusy(true); setError(""); try { if (ruleEditor === "new") await api.createProjectPolicyRule(workspaceId, selectedProject.id, input as unknown as JsonObject); else await api.updateProjectPolicyRule(workspaceId, selectedProject.id, ruleEditor.id, { ...input, expectedVersion: ruleEditor.version } as unknown as JsonObject); setRuleEditor(null); await refreshProject(); notify(ruleEditor === "new" ? "Policy rule created" : "Policy rule updated"); } catch (caught) { setError(messageOf(caught)); } finally { setBusy(false); } }}/>}
     {programActivity && <ProgramActivityDialog activity={programActivity} onClose={() => setProgramActivity(null)}/>}
     {investigationSeed && selectedProject && <InvestigationDialog recipes={investigationRecipes} seed={investigationSeed} busy={busy} onClose={() => setInvestigationSeed(null)} onSubmit={async (input) => {
       setBusy(true); setError("");
@@ -638,7 +692,7 @@ function Overview({ project, live, onNewTask, onViewTasks }: { project: Project;
       <Metric icon="network" label="Collection tasks" value={formatCount(live.tasks.length)} note={<>{successful} successful runs</>}/>
       <Metric icon="report" tone="cyan" label="Artifacts" value={formatCount(project.artifact_count)} note={<>Immutable source records</>}/>
       <Metric icon="pulse" tone="amber" label="Concept signals" value={formatCount(live.concepts.length)} note={<>Ranked by mentions and sources</>}/>
-      <Metric icon="spark" tone="green" label="Findings" value={formatCount(project.observation_count)} note={<>Complaints, requests, and strengths</>}/>
+      <Metric icon="spark" tone="green" label="Scored opportunities" value={formatCount(project.finding_count)} note={<>{formatCount(project.observation_count)} supporting observations</>}/>
     </div>
     <div className="dashboard-grid">
       <section className="panel"><div className="panel-head"><div><h2>Recent collection activity</h2><p>The newest runs across this project.</p></div><button className="text-link" onClick={onViewTasks}>Manage tasks →</button></div><RunList runs={live.runs.slice(0, 7)}/></section>
@@ -647,8 +701,8 @@ function Overview({ project, live, onNewTask, onViewTasks }: { project: Project;
   </>;
 }
 
-function Projects({ projects, selectedId, onSelect, onCreate }: { projects: Project[]; selectedId: string; onSelect: (id: string) => void; onCreate: () => void }) {
-  return <><PageHead kicker="Saved research" title="Projects keep questions, tasks, and evidence together." description="Use the same workspace for software opportunities, market intelligence, customer voice, competitor research, or future domain packs." action={<button className="button primary" onClick={onCreate}><Icon name="plus"/>New project</button>}/><div className="project-grid">{projects.map((project) => <button className={`project-card project-card-button ${project.id === selectedId ? "selected" : ""}`} onClick={() => onSelect(project.id)} key={project.id}><div className="source-card-head"><span className="project-color"/><Status value={project.status}/></div><h3>{project.name}</h3><p>{project.description || project.research_question || "No project description yet."}</p><div className="project-meta"><div className="mini-stat"><strong>{formatCount(project.task_count)}</strong><span>TASKS</span></div><div className="mini-stat"><strong>{formatCount(project.artifact_count)}</strong><span>ARTIFACTS</span></div><div className="mini-stat"><strong>{formatCount(project.observation_count)}</strong><span>FINDINGS</span></div></div><div className="card-meta"><span>Updated {formatTime(project.updated_at)}</span><span className="text-link">Open →</span></div></button>)}</div></>;
+function Projects({ projects, selectedId, canDelete, busy, onSelect, onCreate, onDelete }: { projects: Project[]; selectedId: string; canDelete: boolean; busy: boolean; onSelect: (id: string) => void; onCreate: () => void; onDelete: (project: Project) => void }) {
+  return <><PageHead kicker="Saved research" title="Projects keep questions, tasks, and evidence together." description="Use the same workspace for software opportunities, market intelligence, customer voice, competitor research, or future domain packs." action={<button className="button primary" onClick={onCreate}><Icon name="plus"/>New project</button>}/><div className="project-grid">{projects.map((project) => <article className={`project-card ${project.id === selectedId ? "selected" : ""}`} key={project.id}><button className="project-card-open" onClick={() => onSelect(project.id)}><div className="source-card-head"><span className="project-color"/><Status value={project.status}/></div><h3>{project.name}</h3><p>{project.description || project.research_question || "No project description yet."}</p><div className="project-meta"><div className="mini-stat"><strong>{formatCount(project.task_count)}</strong><span>TASKS</span></div><div className="mini-stat"><strong>{formatCount(project.artifact_count)}</strong><span>ARTIFACTS</span></div><div className="mini-stat"><strong>{formatCount(project.observation_count)}</strong><span>OBSERVATIONS</span></div></div></button><div className="card-meta project-card-actions"><span>Updated {formatTime(project.updated_at)}</span><span>{canDelete ? <button className="text-link danger-link" disabled={busy} onClick={() => onDelete(project)}>Delete</button> : null}<button className="text-link" onClick={() => onSelect(project.id)}>Open →</button></span></div></article>)}</div></>;
 }
 
 function Tasks({ tasks, runs, busy, onCreate, onRun, onToggle }: { tasks: ResearchTask[]; runs: CollectionRun[]; busy: boolean; onCreate: () => void; onRun: (task: ResearchTask) => void; onToggle: (task: ResearchTask) => void }) {
@@ -674,13 +728,13 @@ function ConceptList({ concepts }: { concepts: Concept[] }) {
   return <div className="concept-list">{concepts.map((concept) => <div className="concept-row" key={`${concept.entity_id}-${concept.window_end}`}><span><strong>{concept.display_name}</strong><small>{formatCount(concept.artifact_count)} artifacts · {formatCount(concept.distinct_source_count)} sources</small></span><span className="concept-count">{formatCount(concept.mention_count)}</span></div>)}</div>;
 }
 
-function Findings({ observations, onInvestigate }: { observations: Observation[]; onInvestigate: (item: Observation) => void }) {
+function Findings({ opportunities, observations, onInvestigateFinding, onInvestigateObservation }: { opportunities: Opportunity[]; observations: Observation[]; onInvestigateFinding: (item: Opportunity) => void; onInvestigateObservation: (item: Observation) => void }) {
   const grouped = useMemo(() => {
     const result = new Map<string, Observation[]>();
     for (const item of observations) result.set(item.observation_type, [...(result.get(item.observation_type) ?? []), item]);
     return [...result.entries()];
   }, [observations]);
-  return <><PageHead kicker="Evidence-derived findings" title="See complaints, feature requests, strengths, and workarounds." description="These are processing observations, not invented opportunity scores. Each item retains a path to its supporting artifact."/>{grouped.length === 0 ? <div className="empty-state panel"><strong>No findings yet</strong>Run a task containing complaint, request, strength, or workaround language.</div> : <div className="finding-columns">{grouped.map(([type, items]) => <section className="panel" key={type}><div className="panel-head"><div><h2>{type.replace(/-/g, " ")}</h2><p>{items.length} observations</p></div></div><div className="insight-list finding-list">{items.map((item) => <div className="insight" key={item.id}><span className={`insight-icon ${item.polarity === "negative" ? "negative" : item.polarity === "positive" ? "positive" : ""}`}><Icon name={type === "complaint" ? "pain" : type === "strength" ? "strength" : "feature"}/></span><span><strong>{item.entity_name || item.label || type}</strong><p>{item.value_text || "Classified evidence"}</p><small>{item.artifact_title || "Source artifact"} · confidence {Math.round(numeric(item.confidence) * 100)}%</small><button className="text-link investigate-link" onClick={() => onInvestigate(item)}>Investigate this result →</button></span>{item.canonical_url ? <a className="text-link" href={item.canonical_url} target="_blank" rel="noreferrer">↗</a> : null}</div>)}</div></section>)}</div>}</>;
+  return <><PageHead kicker="Evidence-derived opportunities" title="Review scored ideas and trace every claim to its source." description="Drools promotes an opportunity only after the configured evidence rules are met. Classified observations remain visible below as the raw signals behind future candidates."/>{opportunities.length === 0 ? <div className="empty-state panel"><strong>No scored opportunities yet</strong>The pipeline has observations, but no candidate has met the promotion rules. New converging evidence will be scored against the full project history.</div> : <div className="opportunity-detail-grid">{opportunities.map((item) => { const metrics = item.metrics && typeof item.metrics === "object" && !Array.isArray(item.metrics) ? item.metrics as Record<string, unknown> : {}; const reasons = Array.isArray(metrics.reasons) ? metrics.reasons.filter((reason): reason is string => typeof reason === "string") : []; return <article className="panel opportunity-detail-card" key={item.id}><div className="panel-head"><div><div className="section-kicker">{item.finding_type.replace(/-/g, " ")} · {item.priority || "unprioritized"}</div><h2>{item.title}</h2><p>{item.thesis || "Evidence-backed opportunity candidate"}</p></div><div className="opportunity-score"><strong>{Math.round(numeric(item.current_score))}</strong><span>/ 100</span></div></div><div className="opportunity-reasons">{reasons.map((reason) => <span className="tag blue" key={reason}>{reason.replace(/-/g, " ")}</span>)}</div><div className="finding-evidence-list">{item.evidence.map((evidence) => <blockquote className="evidence-quote" key={evidence.id}><p>{evidence.excerpt || evidence.rationale || "Supporting evidence"}</p><span>{evidence.source_name} · confidence {Math.round(numeric(evidence.confidence) * 100)}%{evidence.canonical_url ? <> · <a href={evidence.canonical_url} target="_blank" rel="noreferrer">Open source ↗</a></> : null}</span></blockquote>)}</div><div className="card-meta"><span>{formatCount(item.evidence_count)} evidence items · updated {formatTime(item.updated_at)}</span><button className="text-link" onClick={() => onInvestigateFinding(item)}>Investigate opportunity →</button></div></article>; })}</div>}<div className="observation-section"><PageHead kicker="Supporting observations" title="Inspect the complaints, requests, strengths, and workarounds feeding the rules." description="Observations are classifications of individual evidence items. They are not themselves scored opportunities."/>{grouped.length === 0 ? <div className="empty-state panel"><strong>No observations yet</strong>Run a task containing complaint, request, strength, or workaround language.</div> : <div className="finding-columns">{grouped.map(([type, items]) => <section className="panel" key={type}><div className="panel-head"><div><h2>{type.replace(/-/g, " ")}</h2><p>{items.length} observations</p></div></div><div className="insight-list finding-list">{items.map((item) => <div className="insight" key={item.id}><span className={`insight-icon ${item.polarity === "negative" ? "negative" : item.polarity === "positive" ? "positive" : ""}`}><Icon name={type === "complaint" ? "pain" : type === "strength" ? "strength" : "feature"}/></span><span><strong>{item.entity_name || item.label || type}</strong><p>{item.value_text || "Classified evidence"}</p><small>{item.artifact_title || "Source artifact"} · confidence {Math.round(numeric(item.confidence) * 100)}%</small><button className="text-link investigate-link" onClick={() => onInvestigateObservation(item)}>Investigate this observation →</button></span>{item.canonical_url ? <a className="text-link" href={item.canonical_url} target="_blank" rel="noreferrer">↗</a> : null}</div>)}</div></section>)}</div>}</div></>;
 }
 
 function Programs({ programs, busy, onCreate, onStatus, onOpen }: {
@@ -745,6 +799,78 @@ function InvestigationDialog({ recipes, seed, busy, onClose, onSubmit }: {
   return <div className="modal-layer" onMouseDown={(event) => event.target === event.currentTarget && onClose()}><section className="research-dialog modal-open task-dialog" role="dialog" aria-modal="true" aria-label="Start investigation"><div className="modal-head"><div><h2>Investigate a research result</h2><p>Create a bounded child-research plan with full lineage back to this target.</p></div><button className="icon-button" onClick={onClose} aria-label="Close"><Icon name="close"/></button></div><form className="form-body" onSubmit={(event) => { event.preventDefault(); if (!selected || !targetName.trim()) return; onSubmit({ recipeKey: selected.recipe_key, recipeVersion: selected.version, targetKind, targetId: seed.targetId, targetName: targetName.trim(), targetUri: targetUri.trim() || undefined, parentInvestigationId: seed.parentInvestigationId, maxDepth, runNow }); }}><div className="form-row"><label htmlFor="investigation-recipe">RESEARCH RECIPE</label><select id="investigation-recipe" className="form-control" value={recipeValue} onChange={(event) => setRecipeValue(event.target.value)}>{recipes.map((recipe) => <option value={`${recipe.recipe_key}@${recipe.version}`} key={`${recipe.recipe_key}@${recipe.version}`}>{recipe.name}</option>)}</select>{selected?.description ? <small className="field-help">{selected.description}</small> : null}</div><div className="form-split"><div className="form-row"><label htmlFor="investigation-target-kind">TARGET TYPE</label><select id="investigation-target-kind" className="form-control" value={targetKind} onChange={(event) => setTargetKind(event.target.value as InvestigationSeed["targetKind"])}><option value="topic">Topic or product</option><option value="entity">Entity</option><option value="finding">Finding</option><option value="observation">Observation</option><option value="artifact">Collected source</option></select></div><div className="form-row"><label htmlFor="investigation-depth">MAXIMUM DEPTH</label><select id="investigation-depth" className="form-control" value={maxDepth} onChange={(event) => setMaxDepth(Number(event.target.value))}><option value={0}>This target only</option><option value={1}>One child level</option><option value={2}>Two child levels</option><option value={3}>Three child levels</option></select></div></div><div className="form-row"><label htmlFor="investigation-target">TARGET NAME OR SEARCH TERM</label><input id="investigation-target" className="form-control" value={targetName} onChange={(event) => setTargetName(event.target.value)} placeholder="Product, website, company, topic, or result" required autoFocus/></div><div className="form-row"><label htmlFor="investigation-uri">TARGET URL — OPTIONAL</label><input id="investigation-uri" type="url" className="form-control" value={targetUri} onChange={(event) => setTargetUri(event.target.value)} placeholder="https://example.com"/></div><label className="checkbox-row"><input type="checkbox" checked={runNow} onChange={(event) => setRunNow(event.target.checked)}/><span>Create and run the child research tasks immediately</span></label><div className="form-actions"><button type="button" className="button subtle" onClick={onClose}>Cancel</button><button className="button primary" disabled={busy || !selected}><Icon name="search"/>{busy ? "Starting…" : "Start investigation"}</button></div></form></section></div>;
 }
 
+function PolicyRules({ rules, canManage, busy, onCreate, onReevaluate, onEdit, onToggle, onDelete }: { rules: ProjectPolicyRule[]; canManage: boolean; busy: boolean; onCreate: () => void; onReevaluate: () => void; onEdit: (rule: ProjectPolicyRule) => void; onToggle: (rule: ProjectPolicyRule) => void; onDelete: (rule: ProjectPolicyRule) => void }) {
+  const conditionSummary = (rule: ProjectPolicyRule) => {
+    const parts: string[] = [];
+    if (rule.conditions.minimum_complaints > 0) parts.push(`${rule.conditions.minimum_complaints}+ complaints`);
+    if (rule.conditions.minimum_feature_requests > 0) parts.push(`${rule.conditions.minimum_feature_requests}+ feature requests`);
+    if (rule.conditions.minimum_distinct_sources > 0) parts.push(`${rule.conditions.minimum_distinct_sources}+ sources`);
+    if (rule.conditions.maximum_rating !== null) parts.push(`rating ≤ ${rule.conditions.maximum_rating}`);
+    return parts.length > 0 ? parts.join(" · ") : "All processed evidence";
+  };
+  return <><PageHead kicker="Project policy" title="Tune how evidence becomes an opportunity." description="These versioned rules are inserted into the Drools session with each evaluation. Existing analyzed evidence can be re-evaluated without recollecting any source." action={canManage ? <div className="page-head-actions"><button className="button subtle" disabled={busy || rules.length === 0} onClick={onReevaluate}><Icon name="pulse"/>Re-evaluate evidence</button><button className="button primary" disabled={busy} onClick={onCreate}><Icon name="plus"/>New rule</button></div> : undefined}/>{rules.length === 0 ? <div className="empty-state panel"><strong>No policy rules are available</strong>Project defaults appear after the policy-rule database migration has completed.</div> : <div className="policy-rule-list">{rules.map((rule) => <article className={`panel policy-rule-card ${rule.status === "disabled" ? "disabled" : ""}`} key={rule.id}><div className="panel-head"><div><div className="section-kicker">Version {rule.version} · order {rule.sort_order}</div><h2>{rule.name}</h2><p>{rule.description || conditionSummary(rule)}</p></div><Status value={rule.status}/></div><div className="policy-rule-body"><div><span>WHEN</span><strong>{conditionSummary(rule)}</strong></div><div><span>SCORE</span><strong>complaints × {rule.actions.complaint_weight} · requests × {rule.actions.feature_request_weight} · sources × {rule.actions.source_weight}</strong></div><div><span>CAP</span><strong>{rule.actions.maximum_score_contribution} points{rule.actions.promote_immediately ? " · immediate promotion" : ""}</strong></div></div>{canManage ? <div className="card-meta policy-rule-actions"><span>Reason: {rule.actions.reason}</span><span><button className="text-link" disabled={busy} onClick={() => onEdit(rule)}>Edit</button><button className="text-link" disabled={busy} onClick={() => onToggle(rule)}>{rule.status === "active" ? "Disable" : "Enable"}</button><button className="text-link danger-link" disabled={busy} onClick={() => onDelete(rule)}>Delete</button></span></div> : null}</article>)}</div>}</>;
+}
+
+function PolicyRuleDialog({ rule, busy, onClose, onSubmit }: { rule: ProjectPolicyRule | null; busy: boolean; onClose: () => void; onSubmit: (input: Record<string, unknown>) => void }) {
+  const [name, setName] = useState(rule?.name ?? "");
+  const [description, setDescription] = useState(rule?.description ?? "");
+  const [status, setStatus] = useState<"active" | "disabled">(rule?.status ?? "active");
+  const [sortOrder, setSortOrder] = useState(rule?.sort_order ?? 400);
+  const [minimumComplaints, setMinimumComplaints] = useState(rule?.conditions.minimum_complaints ?? 0);
+  const [minimumFeatureRequests, setMinimumFeatureRequests] = useState(rule?.conditions.minimum_feature_requests ?? 0);
+  const [minimumSources, setMinimumSources] = useState(rule?.conditions.minimum_distinct_sources ?? 0);
+  const [maximumRating, setMaximumRating] = useState(rule?.conditions.maximum_rating?.toString() ?? "");
+  const [complaintWeight, setComplaintWeight] = useState(rule?.actions.complaint_weight ?? 0);
+  const [featureWeight, setFeatureWeight] = useState(rule?.actions.feature_request_weight ?? 0);
+  const [sourceWeight, setSourceWeight] = useState(rule?.actions.source_weight ?? 0);
+  const [maximumContribution, setMaximumContribution] = useState(rule?.actions.maximum_score_contribution ?? 50);
+  const [priority, setPriority] = useState(rule?.actions.priority ?? 100);
+  const [revisitHours, setRevisitHours] = useState(rule?.actions.revisit_hours ?? 168);
+  const [promoteImmediately, setPromoteImmediately] = useState(rule?.actions.promote_immediately ?? false);
+  const submit = (event: FormEvent) => {
+    event.preventDefault();
+    const trimmedName = name.trim();
+    if (!trimmedName) return;
+    onSubmit({
+      ...(rule ? {} : { ruleKey: toKey(trimmedName) }),
+      name: trimmedName,
+      description: description.trim() || null,
+      decisionPoint: "artifact-processing",
+      status,
+      sortOrder,
+      conditions: {
+        minimum_complaints: minimumComplaints,
+        minimum_feature_requests: minimumFeatureRequests,
+        minimum_strengths: rule?.conditions.minimum_strengths ?? 0,
+        minimum_distinct_sources: minimumSources,
+        minimum_rating_count: rule?.conditions.minimum_rating_count ?? 0,
+        maximum_rating: maximumRating.trim() ? Number(maximumRating) : null,
+        minimum_engagement_score: rule?.conditions.minimum_engagement_score ?? 0,
+        source_types: rule?.conditions.source_types ?? [],
+      },
+      actions: {
+        base_score: rule?.actions.base_score ?? 0,
+        complaint_weight: complaintWeight,
+        feature_request_weight: featureWeight,
+        source_weight: sourceWeight,
+        strength_weight: rule?.actions.strength_weight ?? 0,
+        maximum_score_contribution: maximumContribution,
+        priority,
+        revisit_hours: revisitHours,
+        minimum_confidence: rule?.actions.minimum_confidence ?? null,
+        use_ai_summary: rule?.actions.use_ai_summary ?? null,
+        promote_immediately: promoteImmediately,
+        reason: rule?.actions.reason ?? toKey(trimmedName),
+      },
+    });
+  };
+  return <div className="modal-layer" onMouseDown={(event) => event.target === event.currentTarget && !busy && onClose()}><section className="research-dialog modal-open policy-rule-dialog" role="dialog" aria-modal="true" aria-label={rule ? `Edit ${rule.name}` : "Create policy rule"}><div className="modal-head"><div><h2>{rule ? "Edit policy rule" : "Create a policy rule"}</h2><p>Conditions decide when the rule matches. Weights determine how much matching evidence contributes to the 60-point promotion threshold.</p></div><button className="icon-button" disabled={busy} onClick={onClose} aria-label="Close"><Icon name="close"/></button></div><form className="form-body" onSubmit={submit}><div className="form-row"><label htmlFor="policy-rule-name">RULE NAME</label><input id="policy-rule-name" className="form-control" value={name} onChange={(event) => setName(event.target.value)} required autoFocus/></div><div className="form-row"><label htmlFor="policy-rule-description">PURPOSE</label><textarea id="policy-rule-description" className="form-control" value={description} onChange={(event) => setDescription(event.target.value)}/></div><div className="form-split"><NumberField id="rule-min-complaints" label="MINIMUM COMPLAINTS" value={minimumComplaints} onChange={setMinimumComplaints}/><NumberField id="rule-min-features" label="MINIMUM FEATURE REQUESTS" value={minimumFeatureRequests} onChange={setMinimumFeatureRequests}/><NumberField id="rule-min-sources" label="MINIMUM SOURCES" value={minimumSources} onChange={setMinimumSources}/><div className="form-row"><label htmlFor="rule-max-rating">MAXIMUM RATING — OPTIONAL</label><input id="rule-max-rating" type="number" min={0} max={5} step={0.1} className="form-control" value={maximumRating} onChange={(event) => setMaximumRating(event.target.value)}/></div></div><div className="policy-rule-divider">SCORE CONTRIBUTION</div><div className="form-split"><NumberField id="rule-complaint-weight" label="POINTS PER COMPLAINT" value={complaintWeight} onChange={setComplaintWeight}/><NumberField id="rule-feature-weight" label="POINTS PER REQUEST" value={featureWeight} onChange={setFeatureWeight}/><NumberField id="rule-source-weight" label="POINTS PER SOURCE" value={sourceWeight} onChange={setSourceWeight}/><NumberField id="rule-score-cap" label="MAXIMUM POINTS" value={maximumContribution} onChange={setMaximumContribution}/><NumberField id="rule-priority" label="PRIORITY" value={priority} onChange={setPriority}/><NumberField id="rule-revisit" label="REVISIT HOURS" value={revisitHours} onChange={setRevisitHours}/><NumberField id="rule-order" label="EVALUATION ORDER" value={sortOrder} onChange={setSortOrder}/><div className="form-row"><label htmlFor="rule-status">STATUS</label><select id="rule-status" className="form-control" value={status} onChange={(event) => setStatus(event.target.value as "active" | "disabled")}><option value="active">Active</option><option value="disabled">Disabled</option></select></div></div><label className="checkbox-row"><input type="checkbox" checked={promoteImmediately} onChange={(event) => setPromoteImmediately(event.target.checked)}/><span>Promote immediately when this rule matches, even below 60 points</span></label><div className="form-actions"><button type="button" className="button subtle" disabled={busy} onClick={onClose}>Cancel</button><button className="button primary" disabled={busy || !name.trim()}>{busy ? "Saving…" : rule ? "Save new version" : "Create rule"}</button></div></form></section></div>;
+}
+
+function NumberField({ id, label, value, onChange }: { id: string; label: string; value: number; onChange: (value: number) => void }) {
+  return <div className="form-row"><label htmlFor={id}>{label}</label><input id={id} type="number" min={0} className="form-control" value={value} onChange={(event) => onChange(Number(event.target.value))}/></div>;
+}
+
 function Answers({ questions, active, pending, busy, onAsk, onOpen }: { questions: QuestionSummary[]; active: QuestionResult | null; pending: PendingQuestion | null; busy: boolean; onAsk: (question: string) => void; onOpen: (id: string) => void }) {
   const [question, setQuestion] = useState("");
   const submit = (event: FormEvent) => { event.preventDefault(); const value = question.trim(); if (value) { onAsk(value); setQuestion(""); } };
@@ -761,6 +887,24 @@ function ProjectDialog({ busy, onClose, onSubmit }: { busy: boolean; onClose: ()
   const [description, setDescription] = useState("");
   const [researchQuestion, setResearchQuestion] = useState("");
   return <div className="modal-layer" onMouseDown={(event) => event.target === event.currentTarget && onClose()}><section className="research-dialog modal-open" role="dialog" aria-modal="true" aria-label="Create research project"><div className="modal-head"><div><h2>Start a research project</h2><p>Define the decision or market question this project should support.</p></div><button className="icon-button" onClick={onClose} aria-label="Close"><Icon name="close"/></button></div><form className="form-body" onSubmit={(event) => { event.preventDefault(); if (name.trim()) onSubmit({ name: name.trim(), description: description.trim() || undefined, researchQuestion: researchQuestion.trim() || undefined }); }}><div className="form-row"><label htmlFor="project-name-live">PROJECT NAME</label><input id="project-name-live" className="form-control" value={name} onChange={(event) => setName(event.target.value)} placeholder="App opportunity scout" required autoFocus/></div><div className="form-row"><label htmlFor="project-description-live">DESCRIPTION</label><textarea id="project-description-live" className="form-control" value={description} onChange={(event) => setDescription(event.target.value)} placeholder="Find repeated product pain and unmet demand."/></div><div className="form-row"><label htmlFor="project-question-live">PRIMARY RESEARCH QUESTION</label><textarea id="project-question-live" className="form-control" value={researchQuestion} onChange={(event) => setResearchQuestion(event.target.value)} placeholder="Where are users showing repeated pain, active workarounds, and willingness to pay?"/></div><div className="form-actions"><button type="button" className="button subtle" onClick={onClose}>Cancel</button><button className="button primary" disabled={busy}><Icon name="plus"/>{busy ? "Creating…" : "Create project"}</button></div></form></section></div>;
+}
+
+function ProjectDeletionDialog({ project, impact, busy, onClose, onConfirm }: { project: Project; impact: ProjectDeletionImpact; busy: boolean; onClose: () => void; onConfirm: (confirmation: string) => void }) {
+  const [confirmation, setConfirmation] = useState("");
+  const confirmed = confirmation === project.name;
+  const impactItems = [
+    ["Collection tasks", impact.task_count],
+    ["Collection runs", impact.run_count],
+    ["Artifacts", impact.artifact_count],
+    ["Evidence items", impact.evidence_count],
+    ["Observations", impact.observation_count],
+    ["Findings", impact.finding_count],
+    ["Research answers", impact.question_count],
+    ["Investigations", impact.investigation_count],
+    ["Continuous programs", impact.program_count],
+    ["Policy rules", impact.policy_rule_count],
+  ] as const;
+  return <div className="modal-layer" onMouseDown={(event) => event.target === event.currentTarget && !busy && onClose()}><section className="research-dialog modal-open delete-project-dialog" role="dialog" aria-modal="true" aria-label={`Delete ${project.name}`}><div className="modal-head"><div><h2>Permanently delete this project?</h2><p>This removes the project and all of its database records. This action cannot be undone.</p></div><button className="icon-button" disabled={busy} onClick={onClose} aria-label="Close"><Icon name="close"/></button></div><form className="form-body" onSubmit={(event) => { event.preventDefault(); if (confirmed && !busy) onConfirm(confirmation); }}><div className="deletion-impact" aria-label="Deletion impact">{impactItems.map(([label, count]) => <span key={label}><strong>{formatCount(count)}</strong><small>{label}</small></span>)}</div>{impact.external_object_count > 0 ? <div className="deletion-note"><strong>{formatCount(impact.external_object_count)} external objects will be retained.</strong><span>The database references are deleted, but object storage cleanup stays separate so this action cannot silently remove external data.</span></div> : null}<div className="form-row"><label htmlFor="project-delete-confirmation">TYPE <strong>{project.name}</strong> TO CONFIRM</label><input id="project-delete-confirmation" className="form-control" value={confirmation} onChange={(event) => setConfirmation(event.target.value)} autoComplete="off" autoFocus/></div><div className="form-actions"><button type="button" className="button subtle" disabled={busy} onClick={onClose}>Cancel</button><button className="button danger" disabled={!confirmed || busy}>{busy ? "Deleting…" : "Delete permanently"}</button></div></form></section></div>;
 }
 
 function TaskDialog({ sourceTypes, busy, onClose, onSubmit }: { sourceTypes: SourceType[]; busy: boolean; onClose: () => void; onSubmit: (input: { name: string; sourceTypeKey: string; value: string; scheduleType: string; scheduleExpression: string; runNow: boolean }) => void }) {

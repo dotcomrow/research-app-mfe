@@ -121,6 +121,7 @@
 .page-head { display: flex; justify-content: space-between; gap: 20px; align-items: end; margin-bottom: 24px; }
 .page-head h1 { font-size: clamp(24px, 2.4vw, 34px); letter-spacing: -.045em; margin: 5px 0 7px; line-height: 1.08; }
 .page-head p { margin: 0; font-size: 12px; color: var(--muted); max-width: 650px; line-height: 1.6; }
+.page-head-actions { display: flex; align-items: center; gap: 8px; }
 .date-control { display: flex; gap: 4px; background: var(--surface-muted); border: 1px solid var(--line); border-radius: 10px; padding: 3px; }
 .date-control button { border: 0; background: transparent; color: var(--muted); border-radius: 7px; padding: 7px 9px; font-size: 9.5px; font-weight: 700; cursor: pointer; }
 .date-control button.active { background: var(--surface-strong); color: var(--ink); box-shadow: 0 2px 8px rgba(0,0,0,.06); }
@@ -364,8 +365,40 @@ textarea.form-control { height: 76px; padding-top: 10px; resize: vertical; }
 .onboarding-card .metric-icon { margin: 0 auto 18px; }
 .onboarding-card h1 { margin: 8px 0 10px; font-size: 28px; }
 .onboarding-card p { max-width: 480px; margin: 0 auto 22px; color: var(--muted); font-size: 11px; line-height: 1.7; }
-.project-card-button { color: inherit; text-align: left; cursor: pointer; font: inherit; }
-.project-card-button.selected { border-color: var(--brand); box-shadow: 0 0 0 2px var(--brand-soft), var(--shadow); }
+.project-card.selected { border-color: var(--brand); box-shadow: 0 0 0 2px var(--brand-soft), var(--shadow); }
+.project-card-open { display: block; width: 100%; padding: 0; border: 0; background: transparent; color: inherit; text-align: left; cursor: pointer; font: inherit; }
+.project-card-actions { margin-top: 0; }
+.project-card-actions > span:last-child { display: inline-flex; align-items: center; gap: 4px; }
+.delete-project-dialog { width: min(620px, calc(100vw - 32px)); }
+.deletion-impact { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; margin-bottom: 16px; }
+.deletion-impact span { padding: 10px; border: 1px solid var(--line); border-radius: 10px; background: var(--surface-muted); }
+.deletion-impact strong, .deletion-impact small { display: block; }
+.deletion-impact strong { font-size: 14px; color: var(--ink); }
+.deletion-impact small { margin-top: 4px; color: var(--muted); font-size: 8px; }
+.deletion-note { display: flex; flex-direction: column; gap: 5px; margin-bottom: 15px; padding: 11px 12px; border: 1px solid rgba(239,91,107,.3); border-radius: 10px; background: rgba(239,91,107,.07); font-size: 9px; }
+.deletion-note strong { color: var(--red); }
+.deletion-note span { color: var(--muted); line-height: 1.5; }
+.opportunity-detail-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px; }
+.opportunity-detail-card .panel-head { align-items: start; }
+.opportunity-detail-card .panel-head p { margin-top: 8px; line-height: 1.55; }
+.opportunity-score { min-width: 64px; padding: 9px; border-radius: 11px; background: var(--brand-soft); color: var(--brand); text-align: center; }
+.opportunity-score strong { display: block; font-size: 21px; line-height: 1; }
+.opportunity-score span { display: block; margin-top: 3px; font-size: 8px; }
+.opportunity-reasons { display: flex; flex-wrap: wrap; gap: 6px; padding: 14px 17px 0; }
+.finding-evidence-list { padding: 14px 17px 2px; }
+.opportunity-detail-card > .card-meta { margin: 0 17px; padding-bottom: 14px; }
+.observation-section { margin-top: 34px; }
+.policy-rule-list { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px; }
+.policy-rule-card.disabled { opacity: .68; }
+.policy-rule-body { display: grid; gap: 8px; padding: 15px 17px; }
+.policy-rule-body div { padding: 10px; border-radius: 9px; background: var(--surface-muted); }
+.policy-rule-body span, .policy-rule-body strong { display: block; }
+.policy-rule-body span { margin-bottom: 4px; color: var(--muted); font-size: 7.5px; font-weight: 800; }
+.policy-rule-body strong { font-size: 9.5px; line-height: 1.45; }
+.policy-rule-actions { margin: 0 17px; padding-bottom: 14px; }
+.policy-rule-actions > span:last-child { display: inline-flex; gap: 4px; }
+.policy-rule-dialog { width: min(760px, calc(100vw - 32px)); }
+.policy-rule-divider { margin: 5px 0 13px; padding-top: 13px; border-top: 1px solid var(--line); color: var(--muted); font-size: 8px; font-weight: 800; letter-spacing: .08em; }
 .task-grid { display: grid; grid-template-columns: repeat(2, minmax(260px,1fr)); gap: 13px; }
 .task-card { padding: 17px; border: 1px solid var(--line); border-radius: 15px; background: var(--surface); box-shadow: var(--shadow); }
 .task-card-head { display: flex; align-items: start; justify-content: space-between; gap: 12px; }
@@ -455,7 +488,7 @@ textarea.form-control { height: 76px; padding-top: 10px; resize: vertical; }
 .danger-link { color: var(--red); }
 
 @media (max-width: 980px) {
-  .task-grid, .finding-columns, .answer-layout, .program-grid { grid-template-columns: 1fr; }
+  .task-grid, .finding-columns, .answer-layout, .program-grid, .opportunity-detail-grid, .policy-rule-list { grid-template-columns: 1fr; }
   .topbar-actions .connection-state { display: none; }
 }
 
@@ -471,5 +504,6 @@ textarea.form-control { height: 76px; padding-top: 10px; resize: vertical; }
   .task-meta { grid-template-columns: 1fr; }
   .form-split { grid-template-columns: 1fr; gap: 0; }
   .source-choices, .program-metrics { grid-template-columns: 1fr 1fr; }
+  .deletion-impact { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .onboarding-card { padding: 28px 20px; }
 }

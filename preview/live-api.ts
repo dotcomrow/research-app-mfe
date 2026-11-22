@@ -1,5 +1,5 @@
 import type {
-  Artifact, CollectionRun, Concept, Investigation, InvestigationRecipe, Observation, Project, QuestionResult,
+  Artifact, CollectionRun, Concept, Investigation, InvestigationRecipe, Observation, Project, ProjectDeletionImpact, ProjectPolicyRule, QuestionResult,
   QuestionSummary, ResearchApiClient, ResearchProgram, ResearchTask, SourceType, Workspace,
 } from "../src/research-api";
 
@@ -14,7 +14,7 @@ let projects: Project[] = [{
   description: "Find established products whose users repeatedly describe an unmet need.",
   research_question: "Which recurring complaints could support a focused paid product?", status: "active",
   created_at: now, updated_at: now, task_count: 3, run_count: 12, artifact_count: 148,
-  evidence_count: 212, observation_count: 37,
+  evidence_count: 212, observation_count: 37, finding_count: 0,
 }];
 
 const sourceTypes: SourceType[] = [
@@ -128,6 +128,7 @@ const investigationRecipes: InvestigationRecipe[] = [
 
 let investigations: Investigation[] = [];
 let programs: ResearchProgram[] = [];
+let policyRules: ProjectPolicyRule[] = [];
 
 export function createPreviewResearchApi(): ResearchApiClient {
   return {
@@ -138,12 +139,54 @@ export function createPreviewResearchApi(): ResearchApiClient {
       const project: Project = {
         id: crypto.randomUUID(), project_key: input.projectKey, name: input.name, description: input.description ?? null,
         research_question: input.researchQuestion ?? null, status: "active", created_at: now, updated_at: now,
-        task_count: 0, run_count: 0, artifact_count: 0, evidence_count: 0, observation_count: 0,
+        task_count: 0, run_count: 0, artifact_count: 0, evidence_count: 0, observation_count: 0, finding_count: 0,
       };
       projects = [project, ...projects];
       return project;
     },
     getProject: async (_workspaceId, projectId) => projects.find((item) => item.id === projectId) ?? projects[0]!,
+    getProjectDeletionImpact: async (_workspaceId, projectId) => {
+      const project = projects.find((item) => item.id === projectId) ?? projects[0]!;
+      const impact: ProjectDeletionImpact = {
+        project_id: project.id, project_key: project.project_key, project_name: project.name,
+        task_count: project.task_count, run_count: project.run_count ?? 0, artifact_count: project.artifact_count,
+        external_object_count: 0, evidence_count: project.evidence_count ?? 0,
+        observation_count: project.observation_count, finding_count: 0, question_count: questions.length,
+        investigation_count: investigations.length, program_count: programs.length, policy_rule_count: policyRules.length,
+      };
+      return { impact, externalObjectsRetained: true };
+    },
+    deleteProject: async (_workspaceId, projectId) => {
+      const preview = await createPreviewResearchApi().getProjectDeletionImpact(_workspaceId, projectId);
+      projects = projects.filter((item) => item.id !== projectId);
+      return { deletedProjectId: projectId, impact: preview.impact, externalObjectsRetained: true, orphanedSourceConnectionsRemoved: 0 };
+    },
+    listProjectPolicyRules: async () => policyRules,
+    createProjectPolicyRule: async (_workspaceId, projectId, input) => {
+      const rule = { id: crypto.randomUUID(), workspace_id: workspace.id, project_id: projectId,
+        rule_key: String(input.ruleKey), name: String(input.name), description: input.description ? String(input.description) : null,
+        decision_point: String(input.decisionPoint), status: String(input.status) as "active" | "disabled",
+        sort_order: Number(input.sortOrder), conditions: input.conditions as ProjectPolicyRule["conditions"],
+        actions: input.actions as ProjectPolicyRule["actions"], version: 1, created_at: now, updated_at: now };
+      policyRules = [...policyRules, rule];
+      return rule;
+    },
+    updateProjectPolicyRule: async (_workspaceId, _projectId, ruleId, input) => {
+      policyRules = policyRules.map((rule) => rule.id === ruleId ? { ...rule, ...input,
+        conditions: (input.conditions as ProjectPolicyRule["conditions"] | undefined) ?? rule.conditions,
+        actions: (input.actions as ProjectPolicyRule["actions"] | undefined) ?? rule.actions,
+        sort_order: input.sortOrder === undefined ? rule.sort_order : Number(input.sortOrder),
+        decision_point: input.decisionPoint === undefined ? rule.decision_point : String(input.decisionPoint),
+        status: input.status === undefined ? rule.status : String(input.status) as "active" | "disabled",
+        version: rule.version + 1, updated_at: new Date().toISOString() } : rule);
+      return policyRules.find((rule) => rule.id === ruleId)!;
+    },
+    deleteProjectPolicyRule: async (_workspaceId, _projectId, ruleId) => {
+      const rule = policyRules.find((item) => item.id === ruleId)!;
+      policyRules = policyRules.filter((item) => item.id !== ruleId);
+      return { deletedRuleId: ruleId, version: rule.version + 1 };
+    },
+    reevaluateProjectPolicy: async () => ({ batchId: crypto.randomUUID(), artifactsQueued: artifacts.length, queueErrors: [] }),
     listSourceTypes: async () => sourceTypes,
     listInvestigationRecipes: async () => investigationRecipes,
     listInvestigations: async () => investigations,
@@ -221,6 +264,7 @@ export function createPreviewResearchApi(): ResearchApiClient {
     listArtifacts: async () => artifacts,
     listConcepts: async () => concepts,
     listObservations: async () => observations,
+    listOpportunities: async () => [],
     listQuestions: async () => questions,
     askQuestion: async (_workspaceId, _projectId, question) => {
       const id = crypto.randomUUID();
