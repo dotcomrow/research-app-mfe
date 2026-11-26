@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import type { FormEvent, ReactNode } from "react";
 import type { JsonObject } from "@dotcomrow/shell-contract";
 import type {
@@ -41,6 +41,7 @@ type LiveResearchAppProps = {
   userName?: string;
   workspaceName?: string;
   onNotify?: (message: string) => void;
+  onOverlayChange?: (active: boolean) => void;
 };
 
 type LiveState = {
@@ -161,6 +162,7 @@ export function LiveResearchApp({
   userName = "Researcher",
   workspaceName = "Research workspace",
   onNotify,
+  onOverlayChange,
 }: LiveResearchAppProps) {
   const dark = useShellDarkMode(defaultTheme);
   const initialized = useRef(false);
@@ -189,6 +191,11 @@ export function LiveResearchApp({
   const [programActivity, setProgramActivity] = useState<{ program: ResearchProgram; frontier: DiscoveryFrontierEntry[] } | null>(null);
   const [ruleEditor, setRuleEditor] = useState<ProjectPolicyRule | "new" | null>(null);
   const [localToasts, setLocalToasts] = useState<string[]>([]);
+
+  useLayoutEffect(() => {
+    onOverlayChange?.(sidebarOpen);
+    return () => onOverlayChange?.(false);
+  }, [onOverlayChange, sidebarOpen]);
   const selectionRef = useRef({ workspaceId, projectId });
   selectionRef.current = { workspaceId, projectId };
   const viewRef = useRef(view);

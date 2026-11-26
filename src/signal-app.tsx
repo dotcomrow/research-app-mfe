@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useLayoutEffect, useMemo, useState } from "react";
 import type { FormEvent, ReactNode } from "react";
 import type { ResearchNavigationStore } from "./research-navigation";
 
@@ -139,6 +139,7 @@ type SignalAppProps = {
   userName?: string;
   workspaceName?: string;
   onNotify?: (message: string) => void;
+  onOverlayChange?: (active: boolean) => void;
   navigationStore?: ResearchNavigationStore;
 };
 
@@ -148,6 +149,7 @@ export function SignalApp({
   userName = "Chris Lyons",
   workspaceName = "Research workspace",
   onNotify,
+  onOverlayChange,
   navigationStore,
 }: SignalAppProps) {
   const [view, setView] = useState<View>(() => navigationStore?.readView() ?? initialView);
@@ -161,6 +163,11 @@ export function SignalApp({
   const [watched, setWatched] = useState<number[]>([1, 3]);
   const [enabledSources, setEnabledSources] = useState<string[]>(sourceCatalog.slice(0, 8).map((source) => source.key));
   const [toasts, setToasts] = useState<string[]>([]);
+
+  useLayoutEffect(() => {
+    onOverlayChange?.(sidebarOpen);
+    return () => onOverlayChange?.(false);
+  }, [onOverlayChange, sidebarOpen]);
 
   const visibleOpportunities = useMemo(() => opportunities.filter((opportunity) => {
     const matchesSearch = `${opportunity.title} ${opportunity.thesis} ${opportunity.category} ${opportunity.tags.join(" ")}`.toLowerCase().includes(search.toLowerCase());

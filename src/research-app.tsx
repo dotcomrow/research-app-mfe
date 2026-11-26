@@ -44,6 +44,13 @@ export function mountResearchApp(element: HTMLElement, options: ResearchAppOptio
   shadow.append(style, app);
 
   const root: Root = createRoot(app);
+  const setOverlayActive = (active: boolean) => {
+    if (active) {
+      element.setAttribute("data-shell-overlay-active", "true");
+      return;
+    }
+    element.removeAttribute("data-shell-overlay-active");
+  };
   root.render(
     options.api ? <LiveResearchApp
       api={options.api}
@@ -54,6 +61,7 @@ export function mountResearchApp(element: HTMLElement, options: ResearchAppOptio
       userName={options.userName}
       workspaceName={options.workspaceName}
       onNotify={options.onNotify}
+      onOverlayChange={setOverlayActive}
     /> : <SignalApp
       initialView={options.initialView}
       navigationStore={options.navigationStore}
@@ -61,12 +69,14 @@ export function mountResearchApp(element: HTMLElement, options: ResearchAppOptio
       userName={options.userName}
       workspaceName={options.workspaceName}
       onNotify={options.onNotify}
+      onOverlayChange={setOverlayActive}
     />,
   );
 
   return {
     unmount() {
       root.unmount();
+      setOverlayActive(false);
       shadow.replaceChildren();
     },
   };
