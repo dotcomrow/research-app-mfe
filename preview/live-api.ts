@@ -1,5 +1,5 @@
 import type {
-  Artifact, CollectionRun, Concept, Investigation, InvestigationRecipe, Observation, Project, ProjectDeletionImpact, ProjectPolicyRule, QuestionResult,
+  Artifact, CollectionRun, Concept, Investigation, InvestigationRecipe, Observation, Opportunity, Project, ProjectDeletionImpact, ProjectPolicyRule, QuestionResult,
   QuestionSummary, ResearchApiClient, ResearchProgram, ResearchTask, SourceType, Workspace,
 } from "../src/research-api";
 
@@ -260,12 +260,13 @@ export function createPreviewResearchApi(): ResearchApiClient {
       }, ...runs];
       return { requestId: runs[0]!.correlation_id, status: "accepted" };
     },
-    listRuns: async () => runs,
-    listArtifacts: async () => artifacts,
-    listConcepts: async () => concepts,
-    listObservations: async () => observations,
-    listOpportunities: async () => [],
-    listQuestions: async () => questions,
+    listRuns: async (_workspaceId, _projectId, limit = 20, offset = 0) => ({ items: runs.slice(offset, offset + limit), pagination: { limit, offset, hasMore: runs.length > offset + limit } }),
+    listArtifacts: async (_workspaceId, _projectId, limit = 20, offset = 0) => ({ items: artifacts.slice(offset, offset + limit), pagination: { limit, offset, hasMore: artifacts.length > offset + limit } }),
+    listConcepts: async (_workspaceId, _projectId, limit = 20, offset = 0) => ({ items: concepts.slice(offset, offset + limit), pagination: { limit, offset, hasMore: concepts.length > offset + limit } }),
+    listObservations: async (_workspaceId, _projectId, limit = 30, offset = 0) => ({ items: observations.slice(offset, offset + limit), pagination: { limit, offset, hasMore: observations.length > offset + limit } }),
+    listOpportunities: async (_workspaceId, _projectId, limit = 20, offset = 0) => ({ items: [] as Opportunity[], pagination: { limit, offset, hasMore: false } }),
+    getOpportunity: async () => { throw new Error("No preview opportunity is available"); },
+    listQuestions: async (_workspaceId, _projectId, limit = 20, offset = 0) => ({ items: questions.slice(offset, offset + limit), pagination: { limit, offset, hasMore: questions.length > offset + limit } }),
     askQuestion: async (_workspaceId, _projectId, question) => {
       const id = crypto.randomUUID();
       questions = [{

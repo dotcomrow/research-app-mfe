@@ -154,7 +154,7 @@ export type Artifact = {
   source_name: string;
   investigation_id: string | null;
   summary_text: string | null;
-  analysis_result: JsonValue;
+  analysis_result?: JsonValue;
   confidence: number | null;
   model_ref: string | null;
   processing_status: string | null;
@@ -330,6 +330,9 @@ export type QuestionResult = {
   }>;
 };
 
+export type Pagination = { limit: number; offset: number; hasMore: boolean };
+export type PagedResult<T> = { items: T[]; pagination: Pagination };
+
 type RequestOptions = {
   workspaceId?: string;
   path?: Record<string, string>;
@@ -484,18 +487,32 @@ export function createResearchApiClient(runtime: ShellRuntimeV1) {
       request<{ requestId: string; status: string }>("queueCollectionRun", {
         workspaceId, path: { projectId, specId: taskId }, body: {},
       }),
-    listRuns: async (workspaceId: string, projectId: string) =>
-      (await request<{ runs: CollectionRun[] }>("listCollectionRuns", { workspaceId, path: { projectId }, query: { limit: 100 } })).runs,
-    listArtifacts: async (workspaceId: string, projectId: string) =>
-      (await request<{ artifacts: Artifact[] }>("listArtifacts", { workspaceId, path: { projectId }, query: { limit: 100 } })).artifacts,
-    listConcepts: async (workspaceId: string, projectId: string) =>
-      (await request<{ concepts: Concept[] }>("listConcepts", { workspaceId, path: { projectId } })).concepts,
-    listObservations: async (workspaceId: string, projectId: string) =>
-      (await request<{ observations: Observation[] }>("listObservations", { workspaceId, path: { projectId }, query: { limit: 200 } })).observations,
-    listOpportunities: async (workspaceId: string, projectId: string) =>
-      (await request<{ opportunities: Opportunity[] }>("listOpportunities", { workspaceId, path: { projectId } })).opportunities,
-    listQuestions: async (workspaceId: string, projectId: string) =>
-      (await request<{ questions: QuestionSummary[] }>("listQuestions", { workspaceId, path: { projectId } })).questions,
+    listRuns: async (workspaceId: string, projectId: string, limit = 20, offset = 0): Promise<PagedResult<CollectionRun>> => {
+      const response = await request<{ runs: CollectionRun[]; pagination?: Pagination }>("listCollectionRuns", { workspaceId, path: { projectId }, query: { limit, offset } });
+      return { items: response.runs, pagination: response.pagination ?? { limit, offset, hasMore: response.runs.length === limit } };
+    },
+    listArtifacts: async (workspaceId: string, projectId: string, limit = 20, offset = 0): Promise<PagedResult<Artifact>> => {
+      const response = await request<{ artifacts: Artifact[]; pagination?: Pagination }>("listArtifacts", { workspaceId, path: { projectId }, query: { limit, offset } });
+      return { items: response.artifacts, pagination: response.pagination ?? { limit, offset, hasMore: response.artifacts.length === limit } };
+    },
+    listConcepts: async (workspaceId: string, projectId: string, limit = 20, offset = 0): Promise<PagedResult<Concept>> => {
+      const response = await request<{ concepts: Concept[]; pagination?: Pagination }>("listConcepts", { workspaceId, path: { projectId }, query: { limit, offset } });
+      return { items: response.concepts, pagination: response.pagination ?? { limit, offset, hasMore: response.concepts.length === limit } };
+    },
+    listObservations: async (workspaceId: string, projectId: string, limit = 30, offset = 0): Promise<PagedResult<Observation>> => {
+      const response = await request<{ observations: Observation[]; pagination?: Pagination }>("listObservations", { workspaceId, path: { projectId }, query: { limit, offset } });
+      return { items: response.observations, pagination: response.pagination ?? { limit, offset, hasMore: response.observations.length === limit } };
+    },
+    listOpportunities: async (workspaceId: string, projectId: string, limit = 20, offset = 0): Promise<PagedResult<Opportunity>> => {
+      const response = await request<{ opportunities: Opportunity[]; pagination?: Pagination }>("listOpportunities", { workspaceId, path: { projectId }, query: { limit, offset, includeEvidence: "false" } });
+      return { items: response.opportunities, pagination: response.pagination ?? { limit, offset, hasMore: response.opportunities.length === limit } };
+    },
+    getOpportunity: async (workspaceId: string, projectId: string, opportunityId: string) =>
+      (await request<{ opportunity: Opportunity }>("getOpportunity", { workspaceId, path: { projectId, opportunityId } })).opportunity,
+    listQuestions: async (workspaceId: string, projectId: string, limit = 20, offset = 0): Promise<PagedResult<QuestionSummary>> => {
+      const response = await request<{ questions: QuestionSummary[]; pagination?: Pagination }>("listQuestions", { workspaceId, path: { projectId }, query: { limit, offset } });
+      return { items: response.questions, pagination: response.pagination ?? { limit, offset, hasMore: response.questions.length === limit } };
+    },
     askQuestion: async (workspaceId: string, projectId: string, question: string) =>
       request<{ questionId: string; status: string }>("askQuestion", {
         workspaceId, path: { projectId }, body: { question, filters: {} },

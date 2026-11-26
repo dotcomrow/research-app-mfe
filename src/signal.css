@@ -108,6 +108,11 @@
 
 .main-area { min-width: 0; }
 .topbar { height: 70px; display: flex; align-items: center; justify-content: flex-start; gap: 16px; padding: 0 30px; border-bottom: 1px solid var(--line); background: var(--bg-soft); backdrop-filter: blur(24px); position: sticky; top: 0; z-index: 8; }
+.context-bar { display: flex; gap: 12px; align-items: center; padding: 10px 30px; border-bottom: 1px solid var(--line); background: var(--surface); }
+.context-bar label { min-width: 0; display: flex; align-items: center; gap: 8px; color: var(--muted); font-size: 9px; font-weight: 800; letter-spacing: .08em; text-transform: uppercase; }
+.context-bar select { min-width: 150px; max-width: min(32vw, 310px); height: 34px; border: 1px solid var(--line-strong); border-radius: 9px; padding: 0 30px 0 10px; color: var(--text); background: var(--surface-strong); font: inherit; font-size: 11px; text-transform: none; letter-spacing: 0; }
+.pagination { display: flex; justify-content: center; align-items: center; gap: 12px; margin-top: 18px; }
+.pagination span { color: var(--muted); font-size: 10px; font-weight: 800; }
 .breadcrumbs { font-size: 11px; display: flex; gap: 8px; align-items: center; color: var(--muted); }
 .breadcrumbs i { font-style: normal; color: var(--faint); }
 .breadcrumbs strong { color: var(--ink); }
@@ -336,12 +341,13 @@ textarea.form-control { height: 76px; padding-top: 10px; resize: vertical; }
   .sidebar-backdrop.open { opacity: 1; pointer-events: auto; }
   .sidebar .nav-stack { gap: 2px; }
   .sidebar .nav-item { min-height: 38px; }
-  .sidebar .sidebar-label { margin: 0; padding: 0; }
-  .sidebar .sidebar-select { width: 100%; margin: 0; flex: 0 0 auto; }
-  .sidebar .ingest-card { flex: 0 0 auto; }
-  .sidebar .sidebar-footer { flex: 0 0 auto; margin-top: 6px; padding-bottom: env(safe-area-inset-bottom); }
+  .sidebar .sidebar-actions, .sidebar .ingest-card { display: none; }
   .brand-row .mobile-only { margin-left: auto; }
   .topbar { padding: 0 16px; }
+  .context-bar { padding: 8px 16px; display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 8px; }
+  .context-bar label { display: block; }
+  .context-bar label > span { display: block; margin: 0 0 4px 2px; }
+  .context-bar select { width: 100%; min-width: 0; max-width: none; }
   .page-content { padding: 22px 16px 42px; }
   .opportunity-row { grid-template-columns: 40px 1fr 28px; gap: 11px; }
   .opportunity-row .trend-block, .opportunity-row .source-stack { display: none; }

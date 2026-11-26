@@ -10,6 +10,7 @@ import type {
   InvestigationRecipe,
   Observation,
   Opportunity,
+  Pagination,
   Project,
   ProjectDeletionImpact,
   ProjectPolicyRule,
@@ -58,6 +59,8 @@ type LiveState = {
 const emptyLiveState: LiveState = {
   tasks: [], runs: [], artifacts: [], concepts: [], observations: [], opportunities: [], questions: [], investigations: [], programs: [], policyRules: [],
 };
+
+const emptyPagination: Pagination = { limit: 20, offset: 0, hasMore: false };
 
 type InvestigationSeed = {
   targetKind: "entity" | "finding" | "observation" | "artifact" | "topic";
@@ -170,7 +173,9 @@ export function LiveResearchApp({
   const [sourceTypes, setSourceTypes] = useState<SourceType[]>([]);
   const [investigationRecipes, setInvestigationRecipes] = useState<InvestigationRecipe[]>([]);
   const [live, setLive] = useState<LiveState>(emptyLiveState);
+  const [pagination, setPagination] = useState<Pagination>(emptyPagination);
   const [answer, setAnswer] = useState<QuestionResult | null>(null);
+  const [opportunityDetail, setOpportunityDetail] = useState<Opportunity | null>(null);
   const [pendingQuestion, setPendingQuestion] = useState<PendingQuestion | null>(null);
   const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState(false);
@@ -199,40 +204,57 @@ export function LiveResearchApp({
   const selectedProject = projects.find((project) => project.id === projectId) ?? null;
   const canManageProjects = selectedWorkspace?.workspace_role === "owner" || selectedWorkspace?.workspace_role === "administrator";
 
+  const loadViewData = async (nextView: ResearchView, nextWorkspaceId: string, nextProjectId: string, offset = 0) => {
+    if (!nextWorkspaceId || !nextProjectId) return;
+    if (nextView === "sources") {
+      const [tasks, runs] = await Promise.all([api.listTasks(nextWorkspaceId, nextProjectId), api.listRuns(nextWorkspaceId, nextProjectId, 20, offset)]);
+      setLive((current) => ({ ...current, tasks, runs: runs.items }));
+      setPagination(runs.pagination);
+    } else if (nextView === "signals") {
+      const [artifacts, concepts] = await Promise.all([api.listArtifacts(nextWorkspaceId, nextProjectId, 20, offset), api.listConcepts(nextWorkspaceId, nextProjectId, 20, offset)]);
+      setLive((current) => ({ ...current, artifacts: artifacts.items, concepts: concepts.items }));
+      setPagination({ ...artifacts.pagination, hasMore: artifacts.pagination.hasMore || concepts.pagination.hasMore });
+    } else if (nextView === "opportunities") {
+      const [opportunities, observations] = await Promise.all([api.listOpportunities(nextWorkspaceId, nextProjectId, 20, offset), api.listObservations(nextWorkspaceId, nextProjectId, 30, offset)]);
+      setLive((current) => ({ ...current, opportunities: opportunities.items, observations: observations.items }));
+      setPagination({ ...opportunities.pagination, hasMore: opportunities.pagination.hasMore || observations.pagination.hasMore });
+    } else if (nextView === "reports") {
+      const questions = await api.listQuestions(nextWorkspaceId, nextProjectId, 20, offset);
+      setLive((current) => ({ ...current, questions: questions.items }));
+      setPagination(questions.pagination);
+      const processingQuestion = questions.items.find((question) => isPendingQuestionStatus(question.status));
+      if (processingQuestion) setPendingQuestion((current) => current ?? { questionId: processingQuestion.id, questionText: processingQuestion.question_text, workspaceId: nextWorkspaceId, projectId: nextProjectId });
+    } else if (nextView === "investigations") {
+      const investigations = await api.listInvestigations(nextWorkspaceId, nextProjectId).catch(() => [] as Investigation[]);
+      setLive((current) => ({ ...current, investigations }));
+      setPagination(emptyPagination);
+    } else if (nextView === "programs") {
+      const programs = await api.listResearchPrograms(nextWorkspaceId, nextProjectId).catch(() => [] as ResearchProgram[]);
+      setLive((current) => ({ ...current, programs }));
+      setPagination(emptyPagination);
+    } else if (nextView === "preferences") {
+      const policyRules = await api.listProjectPolicyRules(nextWorkspaceId, nextProjectId).catch(() => [] as ProjectPolicyRule[]);
+      setLive((current) => ({ ...current, policyRules }));
+      setPagination(emptyPagination);
+    } else {
+      setPagination(emptyPagination);
+    }
+  };
+
   const refreshProject = async (nextWorkspaceId = workspaceId, nextProjectId = projectId) => {
     if (!nextWorkspaceId || !nextProjectId) {
       setLive(emptyLiveState);
       return;
     }
-    const [project, tasks, runs, artifacts, concepts, observations, opportunities, questions] = await Promise.all([
+    const [project, runs, artifacts, concepts] = await Promise.all([
       api.getProject(nextWorkspaceId, nextProjectId),
-      api.listTasks(nextWorkspaceId, nextProjectId),
-      api.listRuns(nextWorkspaceId, nextProjectId),
-      api.listArtifacts(nextWorkspaceId, nextProjectId),
-      api.listConcepts(nextWorkspaceId, nextProjectId),
-      api.listObservations(nextWorkspaceId, nextProjectId),
-      api.listOpportunities(nextWorkspaceId, nextProjectId),
-      api.listQuestions(nextWorkspaceId, nextProjectId),
-    ]);
-    const processingQuestion = questions.find((question) => isPendingQuestionStatus(question.status));
-    if (processingQuestion) {
-      setPendingQuestion((current) => current ?? {
-        questionId: processingQuestion.id,
-        questionText: processingQuestion.question_text,
-        workspaceId: nextWorkspaceId,
-        projectId: nextProjectId,
-      });
-    }
-    // These capabilities were added after the core research workspace. Keep the
-    // project usable while a newly published API contract propagates through
-    // Gravitee and Hasura during a rolling deployment.
-    const [investigations, programs, policyRules] = await Promise.all([
-      api.listInvestigations(nextWorkspaceId, nextProjectId).catch(() => [] as Investigation[]),
-      api.listResearchPrograms(nextWorkspaceId, nextProjectId).catch(() => [] as ResearchProgram[]),
-      api.listProjectPolicyRules(nextWorkspaceId, nextProjectId).catch(() => [] as ProjectPolicyRule[]),
+      api.listRuns(nextWorkspaceId, nextProjectId, 7),
+      api.listArtifacts(nextWorkspaceId, nextProjectId, 4),
+      api.listConcepts(nextWorkspaceId, nextProjectId, 8),
     ]);
     setProjects((items) => items.map((item) => item.id === project.id ? project : item));
-    setLive({ tasks, runs, artifacts, concepts, observations, opportunities, questions, investigations, programs, policyRules });
+    setLive((current) => ({ ...current, runs: runs.items, artifacts: artifacts.items, concepts: concepts.items }));
+    if (viewRef.current !== "overview" && viewRef.current !== "projects") await loadViewData(viewRef.current, nextWorkspaceId, nextProjectId, 0);
   };
 
   const loadWorkspace = async (nextWorkspaceId: string, preferredProjectId?: string | null) => {
@@ -248,6 +270,8 @@ export function LiveResearchApp({
       setProjects(nextProjects);
       setSourceTypes(nextSourceTypes);
       setInvestigationRecipes(nextRecipes);
+      setLive(emptyLiveState);
+      setPagination(emptyPagination);
       await selectionStore?.writeWorkspaceId(nextWorkspaceId);
       const nextProject = nextProjects.find((item) => item.id === preferredProjectId) ?? nextProjects[0] ?? null;
       setProjectId(nextProject?.id ?? "");
@@ -303,6 +327,13 @@ export function LiveResearchApp({
       if (!nextView || nextView === viewRef.current) return;
       setView(nextView);
       setSidebarOpen(false);
+      const current = selectionRef.current;
+      if (current.workspaceId && current.projectId && nextView !== "overview" && nextView !== "projects") {
+        setLoading(true);
+        void loadViewData(nextView, current.workspaceId, current.projectId, 0)
+          .catch((caught) => setError(messageOf(caught)))
+          .finally(() => setLoading(false));
+      }
     });
   }, [navigationStore]);
 
@@ -373,6 +404,8 @@ export function LiveResearchApp({
   const chooseProject = async (nextProjectId: string) => {
     setProjectId(nextProjectId);
     setAnswer(null);
+    setLive(emptyLiveState);
+    setPagination(emptyPagination);
     await selectionStore?.writeProjectId(nextProjectId);
     setLoading(true);
     setError("");
@@ -523,6 +556,15 @@ export function LiveResearchApp({
     }
   };
 
+  const openOpportunity = async (opportunityId: string) => {
+    if (!selectedProject) return;
+    setBusy(true);
+    setError("");
+    try { setOpportunityDetail(await api.getOpportunity(workspaceId, selectedProject.id, opportunityId)); }
+    catch (caught) { setError(messageOf(caught)); }
+    finally { setBusy(false); }
+  };
+
   const openProjectCreation = () => {
     if (!workspaceId) {
       setWorkspaceDialog(true);
@@ -565,10 +607,26 @@ export function LiveResearchApp({
     }
     setView(nextView);
     setSidebarOpen(false);
+    if (workspaceId && projectId && nextView !== "overview" && nextView !== "projects") {
+      setLoading(true);
+      setError("");
+      void loadViewData(nextView, workspaceId, projectId, 0)
+        .catch((caught) => setError(messageOf(caught)))
+        .finally(() => setLoading(false));
+    } else {
+      setPagination(emptyPagination);
+    }
     void navigationStore?.writeView(nextView).catch((caught) => setError(messageOf(caught)));
   };
 
-  const initials = userName.split(/\s+/).filter(Boolean).slice(0, 2).map((part) => part[0]).join("").toUpperCase() || "SS";
+  const changePage = async (offset: number) => {
+    setLoading(true);
+    setError("");
+    try { await loadViewData(view, workspaceId, projectId, Math.max(0, offset)); }
+    catch (caught) { setError(messageOf(caught)); }
+    finally { setLoading(false); }
+  };
+
   const latestRun = live.runs[0] ?? null;
 
   return <div className="signal-root" data-theme={dark ? "dark" : "light"}>
@@ -581,28 +639,20 @@ export function LiveResearchApp({
           <button className="icon-button mobile-only" onClick={() => setSidebarOpen(false)} aria-label="Close menu"><Icon name="close"/></button>
         </div>
         <nav className="nav-stack" aria-label="Primary navigation">
-          {navigation.map(([key, label, icon]) => <button className={`nav-item ${view === key ? "active" : ""}`} onClick={() => changeView(key)} key={key}><Icon name={icon}/><span>{label}</span>{key === "sources" && live.tasks.length > 0 ? <b>{live.tasks.length}</b> : key === "signals" && live.artifacts.length > 0 ? <i>{live.artifacts.length}</i> : null}</button>)}
+          {navigation.map(([key, label, icon]) => <button className={`nav-item ${view === key ? "active" : ""}`} onClick={() => changeView(key)} key={key}><Icon name={icon}/><span>{label}</span>{key === "sources" && numeric(selectedProject?.task_count) > 0 ? <b>{formatCount(selectedProject?.task_count)}</b> : key === "signals" && numeric(selectedProject?.artifact_count) > 0 ? <i>{formatCount(selectedProject?.artifact_count)}</i> : null}</button>)}
         </nav>
         <div className="sidebar-actions">
           <button className="button primary sidebar-new-research" onClick={() => { setSidebarOpen(false); selectedProject ? setTaskDialog(true) : openProjectCreation(); }}><Icon name="plus"/>{selectedProject ? "New task" : "New project"}</button>
           <button className="button sidebar-search" onClick={() => { setSidebarOpen(false); void refresh(); }} aria-label="Refresh research" title="Refresh research"><Icon name="pulse"/></button>
         </div>
-        <div className="sidebar-label">Workspace</div>
-        <select className="sidebar-select" value={workspaceId} onChange={(event) => { setSidebarOpen(false); void loadWorkspace(event.target.value); }} aria-label="Research workspace">
-          {workspaces.map((workspace) => <option value={workspace.id} key={workspace.id}>{workspace.name}</option>)}
-        </select>
-        <div className="sidebar-label">Active project</div>
-        {projects.length > 0 ? <select className="sidebar-select" value={projectId} onChange={(event) => { setSidebarOpen(false); void chooseProject(event.target.value); }} aria-label="Active research project">
-          {projects.map((project) => <option value={project.id} key={project.id}>{project.name}</option>)}
-        </select> : <button className="project-switcher" onClick={openProjectCreation}><span className="project-glyph">+</span><span><strong>Create your first project</strong><small>Define a research question</small></span><Icon name="arrow"/></button>}
         <div className="ingest-card"><div className="ingest-head"><span>Latest collection</span>{latestRun ? <Status value={latestRun.status}/> : <Status value="not-run"/>}</div><div className="ingest-value"><strong>{formatCount(selectedProject?.artifact_count)}</strong><span>collected artifacts</span></div><div className="progress"><span style={{ width: `${Math.min(100, live.tasks.length === 0 ? 0 : (live.tasks.filter((task) => task.latest_run_status === "succeeded").length / live.tasks.length) * 100)}%` }}/></div><div className="ingest-meta"><span>{live.tasks.length} tasks</span><span>{latestRun ? formatTime(latestRun.requested_at) : "Ready"}</span></div></div>
-        <div className="sidebar-footer"><div className="avatar">{initials}</div><span><strong>{userName}</strong><small>{selectedWorkspace?.name ?? workspaceName}</small></span></div>
       </aside>
 
       <button className={`sidebar-backdrop ${sidebarOpen ? "open" : ""}`} onClick={() => setSidebarOpen(false)} aria-label="Close research menu" aria-hidden={!sidebarOpen} tabIndex={sidebarOpen ? 0 : -1}/>
 
       <main className="main-area">
         <header className="topbar"><button className="icon-button mobile-only" onClick={() => setSidebarOpen(true)} aria-label="Open menu" aria-expanded={sidebarOpen} aria-controls="research-navigation"><Icon name="menu"/></button><div className="breadcrumbs"><span>Research</span><i>/</i><strong>{viewLabels[view]}</strong></div><div className="topbar-actions"><span className={`connection-state ${error ? "error" : ""}`}><i/>{error ? "Needs attention" : "Backend connected"}</span><button className="button subtle" disabled={loading} onClick={() => void refresh()}><Icon name="pulse"/>{loading ? "Loading" : "Refresh"}</button></div><div className="shell-control-reserve" aria-hidden="true"/></header>
+        <div className="context-bar" aria-label="Research context"><label><span>Workspace</span><select value={workspaceId} onChange={(event) => void loadWorkspace(event.target.value)}>{workspaces.map((workspace) => <option value={workspace.id} key={workspace.id}>{workspace.name}</option>)}</select></label><label><span>Project</span>{projects.length > 0 ? <select value={projectId} onChange={(event) => void chooseProject(event.target.value)}>{projects.map((project) => <option value={project.id} key={project.id}>{project.name}</option>)}</select> : <button className="text-link" onClick={openProjectCreation}>Create a project</button>}</label></div>
         <section className="page-content" aria-busy={loading}>
           {error && <div className="error-banner"><strong>Research request failed</strong><span>{error}</span><button onClick={() => setError("")} aria-label="Dismiss error"><Icon name="close"/></button></div>}
           {loading && <ResearchLoading initial={!selectedProject}/>}
@@ -612,10 +662,11 @@ export function LiveResearchApp({
           {selectedProject && view === "sources" ? <Tasks tasks={live.tasks} runs={live.runs} busy={busy} onCreate={() => setTaskDialog(true)} onRun={(task) => void runTask(task)} onToggle={(task) => void toggleTask(task)}/> : null}
           {selectedProject && view === "programs" ? <Programs programs={live.programs} busy={busy} onCreate={() => setProgramDialog(true)} onStatus={(program, status) => void changeProgramStatus(program, status)} onOpen={(program) => void openProgramActivity(program)}/> : null}
           {selectedProject && view === "signals" ? <Evidence artifacts={live.artifacts} concepts={live.concepts} onInvestigate={(artifact) => openInvestigation({ targetKind: "artifact", targetId: artifact.id, targetName: artifact.title || "Collected source", targetUri: artifact.canonical_url || undefined, parentInvestigationId: artifact.investigation_id || undefined })}/> : null}
-          {selectedProject && view === "opportunities" ? <Findings opportunities={live.opportunities} observations={live.observations} onInvestigateFinding={(item) => openInvestigation({ targetKind: "finding", targetId: item.id, targetName: item.title, targetUri: item.evidence.find((evidence) => evidence.canonical_url)?.canonical_url || undefined })} onInvestigateObservation={(item) => openInvestigation({ targetKind: "observation", targetId: item.id, targetName: item.entity_name || item.label || item.observation_type, targetUri: item.canonical_url || undefined })}/> : null}
+          {selectedProject && view === "opportunities" ? <Findings opportunities={live.opportunities} observations={live.observations} onInvestigateFinding={(item) => void openOpportunity(item.id)} onInvestigateObservation={(item) => openInvestigation({ targetKind: "observation", targetId: item.id, targetName: item.entity_name || item.label || item.observation_type, targetUri: item.canonical_url || undefined })}/> : null}
           {selectedProject && view === "investigations" ? <Investigations investigations={live.investigations} onCreate={() => openInvestigation()}/> : null}
           {selectedProject && view === "reports" ? <Answers questions={live.questions} active={answer} pending={pendingQuestion} busy={busy} onAsk={(question) => void ask(question)} onOpen={(id) => void openQuestion(id)}/> : null}
           {selectedProject && view === "preferences" ? <PolicyRules rules={live.policyRules} canManage={canManageProjects} busy={busy} onCreate={() => setRuleEditor("new")} onReevaluate={async () => { setBusy(true); setError(""); try { const result = await api.reevaluateProjectPolicy(workspaceId, selectedProject.id); notify(`${result.artifactsQueued} analyzed artifacts queued for re-evaluation`); window.setTimeout(() => void refreshProject().catch(() => undefined), 5000); } catch (caught) { setError(messageOf(caught)); } finally { setBusy(false); } }} onEdit={(rule) => setRuleEditor(rule)} onToggle={async (rule) => { setBusy(true); setError(""); try { await api.updateProjectPolicyRule(workspaceId, selectedProject.id, rule.id, { expectedVersion: rule.version, status: rule.status === "active" ? "disabled" : "active" }); await refreshProject(); notify(`${rule.name} ${rule.status === "active" ? "disabled" : "enabled"}`); } catch (caught) { setError(messageOf(caught)); } finally { setBusy(false); } }} onDelete={async (rule) => { setBusy(true); setError(""); try { await api.deleteProjectPolicyRule(workspaceId, selectedProject.id, rule.id, rule.version); await refreshProject(); notify(`${rule.name} deleted`); } catch (caught) { setError(messageOf(caught)); } finally { setBusy(false); } }}/> : null}
+          {selectedProject && ["sources", "signals", "opportunities", "reports"].includes(view) ? <PaginationControls pagination={pagination} loading={loading} onPage={changePage}/> : null}
         </section>
       </main>
     </div>
@@ -682,6 +733,7 @@ export function LiveResearchApp({
     {projectDeletion && <ProjectDeletionDialog project={projectDeletion.project} impact={projectDeletion.impact} busy={busy} onClose={() => setProjectDeletion(null)} onConfirm={(confirmation) => void permanentlyDeleteProject(confirmation)}/>}
     {ruleEditor && selectedProject && <PolicyRuleDialog rule={ruleEditor === "new" ? null : ruleEditor} busy={busy} onClose={() => setRuleEditor(null)} onSubmit={async (input) => { setBusy(true); setError(""); try { if (ruleEditor === "new") await api.createProjectPolicyRule(workspaceId, selectedProject.id, input as unknown as JsonObject); else await api.updateProjectPolicyRule(workspaceId, selectedProject.id, ruleEditor.id, { ...input, expectedVersion: ruleEditor.version } as unknown as JsonObject); setRuleEditor(null); await refreshProject(); notify(ruleEditor === "new" ? "Policy rule created" : "Policy rule updated"); } catch (caught) { setError(messageOf(caught)); } finally { setBusy(false); } }}/>}
     {programActivity && <ProgramActivityDialog activity={programActivity} onClose={() => setProgramActivity(null)}/>}
+    {opportunityDetail && <OpportunityDialog opportunity={opportunityDetail} onClose={() => setOpportunityDetail(null)}/>}
     {investigationSeed && selectedProject && <InvestigationDialog recipes={investigationRecipes} seed={investigationSeed} busy={busy} onClose={() => setInvestigationSeed(null)} onSubmit={async (input) => {
       setBusy(true); setError("");
       try {
@@ -702,14 +754,24 @@ function EmptyProject({ onCreate }: { onCreate: () => void }) {
   return <div className="onboarding-card"><span className="metric-icon"><Icon name="folder"/></span><div className="section-kicker">Start with a focused question</div><h1>Create your first research project</h1><p>Projects keep collection tasks, evidence, extracted concepts, feedback classifications, and cited answers together.</p><button className="button primary" onClick={onCreate}><Icon name="plus"/>Create project</button></div>;
 }
 
+function PaginationControls({ pagination, loading, onPage }: { pagination: Pagination; loading: boolean; onPage: (offset: number) => void }) {
+  if (pagination.offset === 0 && !pagination.hasMore) return null;
+  const page = Math.floor(pagination.offset / pagination.limit) + 1;
+  return <nav className="pagination" aria-label="Results pages"><button className="button subtle" disabled={loading || pagination.offset === 0} onClick={() => onPage(pagination.offset - pagination.limit)}>Previous</button><span>Page {page}</span><button className="button subtle" disabled={loading || !pagination.hasMore} onClick={() => onPage(pagination.offset + pagination.limit)}>Next</button></nav>;
+}
+
+function OpportunityDialog({ opportunity, onClose }: { opportunity: Opportunity; onClose: () => void }) {
+  return <div className="modal-layer" onMouseDown={(event) => event.target === event.currentTarget && onClose()}><section className="research-dialog modal-open opportunity-dialog" role="dialog" aria-modal="true" aria-label={opportunity.title}><div className="modal-head"><div><div className="section-kicker">Finding evidence</div><h2>{opportunity.title}</h2><p>{opportunity.thesis || "Evidence-backed opportunity candidate"}</p></div><button className="icon-button" onClick={onClose} aria-label="Close"><Icon name="close"/></button></div><div className="form-body"><div className="finding-evidence-list">{opportunity.evidence.length === 0 ? <div className="empty-state"><strong>No evidence detail available</strong>The finding summary is available, but no linked evidence was returned.</div> : opportunity.evidence.map((evidence) => <blockquote className="evidence-quote" key={evidence.id}><p>{evidence.excerpt || evidence.rationale || "Supporting evidence"}</p><span>{evidence.source_name} · confidence {Math.round(numeric(evidence.confidence) * 100)}%{evidence.canonical_url ? <> · <a href={evidence.canonical_url} target="_blank" rel="noreferrer">Open source ↗</a></> : null}</span></blockquote>)}</div></div></section></div>;
+}
+
 function Overview({ project, live, onNewTask, onViewTasks }: { project: Project; live: LiveState; onNewTask: () => void; onViewTasks: () => void }) {
   const successful = live.runs.filter((run) => run.status === "succeeded").length;
   return <>
     <PageHead kicker={`${project.name} · ${project.status}`} title={project.research_question || "What should we investigate next?"} description={project.description || "Configure public sources or research notes, run collection, and inspect evidence-backed signals."} action={<button className="button primary" onClick={onNewTask}><Icon name="plus"/>New collection task</button>}/>
     <div className="metrics-grid">
-      <Metric icon="network" label="Collection tasks" value={formatCount(live.tasks.length)} note={<>{successful} successful runs</>}/>
+      <Metric icon="network" label="Collection tasks" value={formatCount(project.task_count)} note={<>{successful} successful recent runs</>}/>
       <Metric icon="report" tone="cyan" label="Artifacts" value={formatCount(project.artifact_count)} note={<>Immutable source records</>}/>
-      <Metric icon="pulse" tone="amber" label="Concept signals" value={formatCount(live.concepts.length)} note={<>Ranked by mentions and sources</>}/>
+      <Metric icon="pulse" tone="amber" label="Concept signals" value={formatCount(live.concepts.length)} note={<>Top current concepts</>}/>
       <Metric icon="spark" tone="green" label="Scored opportunities" value={formatCount(project.finding_count)} note={<>{formatCount(project.observation_count)} supporting observations</>}/>
     </div>
     <div className="dashboard-grid">
