@@ -2,6 +2,7 @@
 
 import { useEffect, useLayoutEffect, useMemo, useState } from "react";
 import type { FormEvent, ReactNode } from "react";
+import { ModalLayer } from "./modal-layer";
 import type { ResearchNavigationStore } from "./research-navigation";
 
 export type ResearchView = "overview" | "opportunities" | "signals" | "projects" | "sources" | "programs" | "investigations" | "reports" | "preferences";
@@ -164,10 +165,12 @@ export function SignalApp({
   const [enabledSources, setEnabledSources] = useState<string[]>(sourceCatalog.slice(0, 8).map((source) => source.key));
   const [toasts, setToasts] = useState<string[]>([]);
 
+  const modalOpen = selected !== null || researchOpen;
+
   useLayoutEffect(() => {
-    onOverlayChange?.(sidebarOpen);
+    onOverlayChange?.(sidebarOpen || modalOpen);
     return () => onOverlayChange?.(false);
-  }, [onOverlayChange, sidebarOpen]);
+  }, [modalOpen, onOverlayChange, sidebarOpen]);
 
   const visibleOpportunities = useMemo(() => opportunities.filter((opportunity) => {
     const matchesSearch = `${opportunity.title} ${opportunity.thesis} ${opportunity.category} ${opportunity.tags.join(" ")}`.toLowerCase().includes(search.toLowerCase());
@@ -207,6 +210,10 @@ export function SignalApp({
   };
 
   const initials = userName.split(/\s+/).filter(Boolean).slice(0, 2).map((part) => part[0]).join("").toUpperCase() || "SS";
+  const closeActiveModal = () => {
+    if (selected) setSelected(null);
+    else if (researchOpen) setResearchOpen(false);
+  };
 
   return <div className="signal-root" data-theme={dark ? "dark" : "light"}>
     <div className="ambient ambient-one" /><div className="ambient ambient-two" />
@@ -249,8 +256,10 @@ export function SignalApp({
         </section>
       </main>
     </div>
-    {selected && <OpportunityDetail item={selected} activeTab={detailTab} setActiveTab={setDetailTab} watched={watched.includes(selected.id)} onWatch={() => toggleWatch(selected.id)} onClose={() => setSelected(null)} onNotify={notify}/>} 
-    {researchOpen && <ResearchModal onClose={() => setResearchOpen(false)} onCreate={(name) => { setResearchOpen(false); notify(`${name} created and initial ingestion started`); changeView("projects"); }}/>} 
+    <ModalLayer active={modalOpen} onClose={closeActiveModal}>
+      {selected && <OpportunityDetail item={selected} activeTab={detailTab} setActiveTab={setDetailTab} watched={watched.includes(selected.id)} onWatch={() => toggleWatch(selected.id)} onClose={() => setSelected(null)} onNotify={notify}/>}
+      {researchOpen && <ResearchModal onClose={() => setResearchOpen(false)} onCreate={(name) => { setResearchOpen(false); notify(`${name} created and initial ingestion started`); changeView("projects"); }}/>}
+    </ModalLayer>
     <div className="toast-region" aria-live="polite">{toasts.map((toast, index) => <div className="toast" key={`${toast}-${index}`}><Icon name="check"/><span>{toast}</span></div>)}</div>
   </div>;
 }

@@ -23,6 +23,7 @@ import type {
   Workspace,
 } from "./research-api";
 import type { ResearchNavigationStore } from "./research-navigation";
+import { ModalLayer } from "./modal-layer";
 import { Icon, type IconName, type ResearchView, type ThemeMode, useShellDarkMode } from "./signal-app";
 
 export type ResearchSelectionStore = {
@@ -192,10 +193,15 @@ export function LiveResearchApp({
   const [ruleEditor, setRuleEditor] = useState<ProjectPolicyRule | "new" | null>(null);
   const [localToasts, setLocalToasts] = useState<string[]>([]);
 
+  const modalOpen = Boolean(
+    workspaceDialog || projectDialog || projectDeletion || taskDialog || investigationSeed ||
+    programDialog || programActivity || ruleEditor || opportunityDetail,
+  );
+
   useLayoutEffect(() => {
-    onOverlayChange?.(sidebarOpen);
+    onOverlayChange?.(sidebarOpen || modalOpen);
     return () => onOverlayChange?.(false);
-  }, [onOverlayChange, sidebarOpen]);
+  }, [modalOpen, onOverlayChange, sidebarOpen]);
   const selectionRef = useRef({ workspaceId, projectId });
   selectionRef.current = { workspaceId, projectId };
   const viewRef = useRef(view);
@@ -635,6 +641,18 @@ export function LiveResearchApp({
   };
 
   const latestRun = live.runs[0] ?? null;
+  const closeActiveModal = () => {
+    if (workspaceDialog) return;
+    if (projectDialog) setProjectDialog(false);
+    else if (taskDialog) setTaskDialog(false);
+    else if (programDialog) setProgramDialog(false);
+    else if (projectDeletion) setProjectDeletion(null);
+    else if (ruleEditor) setRuleEditor(null);
+    else if (programActivity) setProgramActivity(null);
+    else if (opportunityDetail) setOpportunityDetail(null);
+    else if (investigationSeed) setInvestigationSeed(null);
+  };
+  const modalDismissible = !workspaceDialog && !(busy && Boolean(projectDeletion || ruleEditor));
 
   return <div className="signal-root" data-theme={dark ? "dark" : "light"}>
     <div className="ambient ambient-one"/><div className="ambient ambient-two"/>
@@ -678,6 +696,7 @@ export function LiveResearchApp({
       </main>
     </div>
 
+    <ModalLayer active={modalOpen} dismissible={modalDismissible} onClose={closeActiveModal}>
     {workspaceDialog && <WorkspaceDialog busy={busy} onSubmit={async (name) => {
       setBusy(true); setError("");
       try {
@@ -736,7 +755,7 @@ export function LiveResearchApp({
         await refreshProject();
         notify("Continuous research program started");
       } catch (caught) { setError(messageOf(caught)); } finally { setBusy(false); }
-    }}/>} 
+    }}/>}
     {projectDeletion && <ProjectDeletionDialog project={projectDeletion.project} impact={projectDeletion.impact} busy={busy} onClose={() => setProjectDeletion(null)} onConfirm={(confirmation) => void permanentlyDeleteProject(confirmation)}/>}
     {ruleEditor && selectedProject && <PolicyRuleDialog rule={ruleEditor === "new" ? null : ruleEditor} busy={busy} onClose={() => setRuleEditor(null)} onSubmit={async (input) => { setBusy(true); setError(""); try { if (ruleEditor === "new") await api.createProjectPolicyRule(workspaceId, selectedProject.id, input as unknown as JsonObject); else await api.updateProjectPolicyRule(workspaceId, selectedProject.id, ruleEditor.id, { ...input, expectedVersion: ruleEditor.version } as unknown as JsonObject); setRuleEditor(null); await refreshProject(); notify(ruleEditor === "new" ? "Policy rule created" : "Policy rule updated"); } catch (caught) { setError(messageOf(caught)); } finally { setBusy(false); } }}/>}
     {programActivity && <ProgramActivityDialog activity={programActivity} onClose={() => setProgramActivity(null)}/>}
@@ -753,6 +772,7 @@ export function LiveResearchApp({
         window.setTimeout(() => void refreshProject().catch(() => undefined), 8000);
       } catch (caught) { setError(messageOf(caught)); } finally { setBusy(false); }
     }}/>}
+    </ModalLayer>
     <div className="toast-region" aria-live="polite">{localToasts.map((toast, index) => <div className="toast" key={`${toast}-${index}`}><Icon name="check"/><span>{toast}</span></div>)}</div>
   </div>;
 }

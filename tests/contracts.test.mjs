@@ -37,8 +37,9 @@ test("research views use shell-owned address-bar navigation", async () => {
 });
 
 test("research loading and mobile navigation remain visible and contained", async () => {
-  const [liveAppSource, researchAppSource, styles] = await Promise.all([
+  const [liveAppSource, modalSource, researchAppSource, styles] = await Promise.all([
     readFile("src/live-research-app.tsx", "utf8"),
+    readFile("src/modal-layer.tsx", "utf8"),
     readFile("src/research-app.tsx", "utf8"),
     readFile("src/signal.css", "utf8"),
   ]);
@@ -46,10 +47,17 @@ test("research loading and mobile navigation remain visible and contained", asyn
   assert.match(liveAppSource, /aria-busy={loading}/);
   assert.match(liveAppSource, /sidebar-backdrop/);
   assert.match(liveAppSource, /aria-expanded={sidebarOpen}/);
-  assert.match(liveAppSource, /onOverlayChange\?\.\(sidebarOpen\)/);
+  assert.match(liveAppSource, /onOverlayChange\?\.\(sidebarOpen \|\| modalOpen\)/);
+  assert.match(liveAppSource, /<ModalLayer active={modalOpen}/);
+  assert.match(modalSource, /element\.inert = true/);
+  assert.match(modalSource, /addEventListener\("keydown", handleKeyDown, true\)/);
+  assert.match(modalSource, /addEventListener\("focusin", handleFocusIn, true\)/);
+  assert.match(modalSource, /addEventListener\("click", rememberTrigger, true\)/);
+  assert.match(modalSource, /previousFocus\.focus\(\{ preventScroll: true \}\)/);
   assert.match(researchAppSource, /data-shell-overlay-active/);
   assert.match(styles, /max-height:\s*100dvh/);
   assert.match(styles, /overflow-y:\s*auto/);
   assert.match(styles, /env\(safe-area-inset-bottom\)/);
   assert.match(styles, /\.sidebar-backdrop\.open/);
+  assert.match(styles, /\.opportunity-dialog \.evidence-quote p/);
 });

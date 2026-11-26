@@ -374,7 +374,8 @@ textarea.form-control { height: 76px; padding-top: 10px; resize: vertical; }
   .detail-tabs { padding: 0 10px; }
 }
 
-.modal-layer { position: fixed; inset: 0; z-index: 60; display: grid; place-items: center; padding: 18px; background: rgba(2, 10, 19, .66); backdrop-filter: blur(8px); }
+.modal-boundary { display: contents; }
+.modal-layer { position: fixed; inset: 0; z-index: 60; display: grid; place-items: center; padding: 18px; overflow: auto; overscroll-behavior: contain; background: rgba(2, 10, 19, .66); backdrop-filter: blur(8px); }
 .detail-dialog.modal-open, .research-dialog.modal-open { display: block; position: relative; margin: 0; }
 .research-dialog.modal-open { max-height: calc(100vh - 36px); overflow: auto; }
 .apple { color: var(--ink); }.play { color: #20a467; }.reddit { color: #ff6534; }.hn { color: #f27622; }.yt { color: #ec3131; }.git { color: #777; }
@@ -424,6 +425,14 @@ textarea.form-control { height: 76px; padding-top: 10px; resize: vertical; }
 .opportunity-score span { display: block; margin-top: 3px; font-size: 8px; }
 .opportunity-reasons { display: flex; flex-wrap: wrap; gap: 6px; padding: 14px 17px 0; }
 .finding-evidence-list { padding: 14px 17px 2px; }
+.opportunity-dialog { width: min(760px, calc(100vw - 32px)); }
+.opportunity-dialog .modal-head h2 { font-size: clamp(1.3rem, 2vw, 1.65rem); }
+.opportunity-dialog .modal-head p { font-size: .95rem; line-height: 1.6; }
+.opportunity-dialog .section-kicker { font-size: .75rem; }
+.opportunity-dialog .finding-evidence-list { padding: 18px 20px 4px; }
+.opportunity-dialog .evidence-quote { margin-bottom: 14px; padding: 16px 18px; }
+.opportunity-dialog .evidence-quote p { margin-bottom: 12px; font-size: clamp(1rem, 1.25vw, 1.125rem); line-height: 1.72; }
+.opportunity-dialog .evidence-quote span { font-size: .82rem; line-height: 1.55; }
 .opportunity-detail-card > .card-meta { margin: 0 17px; padding-bottom: 14px; }
 .observation-section { margin-top: 34px; }
 .policy-rule-list { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px; }
