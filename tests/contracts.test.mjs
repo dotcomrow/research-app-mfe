@@ -35,3 +35,18 @@ test("research views use shell-owned address-bar navigation", async () => {
   assert.match(liveAppSource, /writeView\(nextView\)/);
   assert.doesNotMatch(liveAppSource, /window\.history/);
 });
+
+test("research loading and mobile navigation remain visible and contained", async () => {
+  const [liveAppSource, styles] = await Promise.all([
+    readFile("src/live-research-app.tsx", "utf8"),
+    readFile("src/signal.css", "utf8"),
+  ]);
+  assert.match(liveAppSource, /className={`research-loading/);
+  assert.match(liveAppSource, /aria-busy={loading}/);
+  assert.match(liveAppSource, /sidebar-backdrop/);
+  assert.match(liveAppSource, /aria-expanded={sidebarOpen}/);
+  assert.match(styles, /max-height:\s*100dvh/);
+  assert.match(styles, /overflow-y:\s*auto/);
+  assert.match(styles, /env\(safe-area-inset-bottom\)/);
+  assert.match(styles, /\.sidebar-backdrop\.open/);
+});

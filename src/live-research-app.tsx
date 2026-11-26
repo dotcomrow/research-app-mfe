@@ -138,6 +138,13 @@ function Status({ value }: { value: string | null | undefined }) {
   return <span className={`status ${live ? "live" : ""} ${warning ? "warning" : ""}`}><u/>{normalized.replace(/-/g, " ")}</span>;
 }
 
+function ResearchLoading({ initial }: { initial: boolean }) {
+  return <div className={`research-loading ${initial ? "initial" : "compact"}`} role="status" aria-live="polite">
+    <span className="research-loading-spinner" aria-hidden="true"/>
+    <span><strong>{initial ? "Loading your research workspace" : "Updating research data"}</strong><small>{initial ? "Preparing the overview, recent collections, and evidence." : "Current results remain available while the latest data loads."}</small></span>
+  </div>;
+}
+
 function Metric({ icon, tone, label, value, note }: { icon: IconName; tone?: string; label: string; value: string; note: ReactNode }) {
   return <div className="metric-card"><div className="metric-top"><span>{label}</span><span className={`metric-icon ${tone ?? ""}`}><Icon name={icon}/></span></div><div className="metric-value">{value}</div><div className="metric-foot">{note}</div></div>;
 }
@@ -298,6 +305,15 @@ export function LiveResearchApp({
       setSidebarOpen(false);
     });
   }, [navigationStore]);
+
+  useEffect(() => {
+    if (!sidebarOpen) return;
+    const closeOnEscape = (event: KeyboardEvent) => {
+      if (event.key === "Escape") setSidebarOpen(false);
+    };
+    window.addEventListener("keydown", closeOnEscape);
+    return () => window.removeEventListener("keydown", closeOnEscape);
+  }, [sidebarOpen]);
 
   useEffect(() => {
     if (!pendingQuestion) return;
@@ -558,7 +574,7 @@ export function LiveResearchApp({
   return <div className="signal-root" data-theme={dark ? "dark" : "light"}>
     <div className="ambient ambient-one"/><div className="ambient ambient-two"/>
     <div className="app-shell">
-      <aside className={`sidebar ${sidebarOpen ? "open" : ""}`}>
+      <aside id="research-navigation" className={`sidebar ${sidebarOpen ? "open" : ""}`} aria-label="Research navigation">
         <div className="brand-row">
           <div className="brand-mark" aria-hidden="true"><svg viewBox="0 0 42 42"><path d="M31 11c-5.5-3.1-13.8-2.5-17 1.2-3.8 4.4-.8 8.3 5 8.9l7.8 1c4.6.6 5.1 4.4 2.2 6.5-4.3 3-11.6 1.6-15.2-2.5"/></svg></div>
           <div><div className="brand-name">Suncoast Signal</div><div className="eyebrow">Live research workspace</div></div>
@@ -568,26 +584,28 @@ export function LiveResearchApp({
           {navigation.map(([key, label, icon]) => <button className={`nav-item ${view === key ? "active" : ""}`} onClick={() => changeView(key)} key={key}><Icon name={icon}/><span>{label}</span>{key === "sources" && live.tasks.length > 0 ? <b>{live.tasks.length}</b> : key === "signals" && live.artifacts.length > 0 ? <i>{live.artifacts.length}</i> : null}</button>)}
         </nav>
         <div className="sidebar-actions">
-          <button className="button primary sidebar-new-research" onClick={() => selectedProject ? setTaskDialog(true) : openProjectCreation()}><Icon name="plus"/>{selectedProject ? "New task" : "New project"}</button>
-          <button className="button sidebar-search" onClick={() => void refresh()} aria-label="Refresh research" title="Refresh research"><Icon name="pulse"/></button>
+          <button className="button primary sidebar-new-research" onClick={() => { setSidebarOpen(false); selectedProject ? setTaskDialog(true) : openProjectCreation(); }}><Icon name="plus"/>{selectedProject ? "New task" : "New project"}</button>
+          <button className="button sidebar-search" onClick={() => { setSidebarOpen(false); void refresh(); }} aria-label="Refresh research" title="Refresh research"><Icon name="pulse"/></button>
         </div>
         <div className="sidebar-label">Workspace</div>
-        <select className="sidebar-select" value={workspaceId} onChange={(event) => void loadWorkspace(event.target.value)} aria-label="Research workspace">
+        <select className="sidebar-select" value={workspaceId} onChange={(event) => { setSidebarOpen(false); void loadWorkspace(event.target.value); }} aria-label="Research workspace">
           {workspaces.map((workspace) => <option value={workspace.id} key={workspace.id}>{workspace.name}</option>)}
         </select>
         <div className="sidebar-label">Active project</div>
-        {projects.length > 0 ? <select className="sidebar-select" value={projectId} onChange={(event) => void chooseProject(event.target.value)} aria-label="Active research project">
+        {projects.length > 0 ? <select className="sidebar-select" value={projectId} onChange={(event) => { setSidebarOpen(false); void chooseProject(event.target.value); }} aria-label="Active research project">
           {projects.map((project) => <option value={project.id} key={project.id}>{project.name}</option>)}
         </select> : <button className="project-switcher" onClick={openProjectCreation}><span className="project-glyph">+</span><span><strong>Create your first project</strong><small>Define a research question</small></span><Icon name="arrow"/></button>}
         <div className="ingest-card"><div className="ingest-head"><span>Latest collection</span>{latestRun ? <Status value={latestRun.status}/> : <Status value="not-run"/>}</div><div className="ingest-value"><strong>{formatCount(selectedProject?.artifact_count)}</strong><span>collected artifacts</span></div><div className="progress"><span style={{ width: `${Math.min(100, live.tasks.length === 0 ? 0 : (live.tasks.filter((task) => task.latest_run_status === "succeeded").length / live.tasks.length) * 100)}%` }}/></div><div className="ingest-meta"><span>{live.tasks.length} tasks</span><span>{latestRun ? formatTime(latestRun.requested_at) : "Ready"}</span></div></div>
         <div className="sidebar-footer"><div className="avatar">{initials}</div><span><strong>{userName}</strong><small>{selectedWorkspace?.name ?? workspaceName}</small></span></div>
       </aside>
 
+      <button className={`sidebar-backdrop ${sidebarOpen ? "open" : ""}`} onClick={() => setSidebarOpen(false)} aria-label="Close research menu" aria-hidden={!sidebarOpen} tabIndex={sidebarOpen ? 0 : -1}/>
+
       <main className="main-area">
-        <header className="topbar"><button className="icon-button mobile-only" onClick={() => setSidebarOpen(true)} aria-label="Open menu"><Icon name="menu"/></button><div className="breadcrumbs"><span>Research</span><i>/</i><strong>{viewLabels[view]}</strong></div><div className="topbar-actions"><span className={`connection-state ${error ? "error" : ""}`}><i/>{error ? "Needs attention" : "Backend connected"}</span><button className="button subtle" disabled={loading} onClick={() => void refresh()}><Icon name="pulse"/>{loading ? "Loading" : "Refresh"}</button></div><div className="shell-control-reserve" aria-hidden="true"/></header>
-        <section className="page-content">
+        <header className="topbar"><button className="icon-button mobile-only" onClick={() => setSidebarOpen(true)} aria-label="Open menu" aria-expanded={sidebarOpen} aria-controls="research-navigation"><Icon name="menu"/></button><div className="breadcrumbs"><span>Research</span><i>/</i><strong>{viewLabels[view]}</strong></div><div className="topbar-actions"><span className={`connection-state ${error ? "error" : ""}`}><i/>{error ? "Needs attention" : "Backend connected"}</span><button className="button subtle" disabled={loading} onClick={() => void refresh()}><Icon name="pulse"/>{loading ? "Loading" : "Refresh"}</button></div><div className="shell-control-reserve" aria-hidden="true"/></header>
+        <section className="page-content" aria-busy={loading}>
           {error && <div className="error-banner"><strong>Research request failed</strong><span>{error}</span><button onClick={() => setError("")} aria-label="Dismiss error"><Icon name="close"/></button></div>}
-          {loading && <div className="loading-line"><span/></div>}
+          {loading && <ResearchLoading initial={!selectedProject}/>}
           {!selectedProject && !loading ? <EmptyProject onCreate={openProjectCreation}/> : null}
           {selectedProject && view === "overview" ? <Overview project={selectedProject} live={live} onNewTask={() => setTaskDialog(true)} onViewTasks={() => changeView("sources")}/> : null}
           {view === "projects" ? <Projects projects={projects} selectedId={projectId} canDelete={canManageProjects} busy={busy} onSelect={(id) => void chooseProject(id)} onCreate={openProjectCreation} onDelete={(project) => void openProjectDeletion(project)}/> : null}
