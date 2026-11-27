@@ -150,6 +150,13 @@ function ResearchLoading({ initial }: { initial: boolean }) {
   </div>;
 }
 
+function OperationStatus({ message }: { message: string }) {
+  return <div className="operation-status" role="status" aria-live="polite" aria-atomic="true">
+    <span className="research-loading-spinner" aria-hidden="true"/>
+    <span><strong>{message}</strong><small>Please wait while this operation completes.</small></span>
+  </div>;
+}
+
 function Metric({ icon, tone, label, value, note }: { icon: IconName; tone?: string; label: string; value: string; note: ReactNode }) {
   return <div className="metric-card"><div className="metric-top"><span>{label}</span><span className={`metric-icon ${tone ?? ""}`}><Icon name={icon}/></span></div><div className="metric-value">{value}</div><div className="metric-foot">{note}</div></div>;
 }
@@ -180,8 +187,10 @@ export function LiveResearchApp({
   const [answer, setAnswer] = useState<QuestionResult | null>(null);
   const [opportunityDetail, setOpportunityDetail] = useState<Opportunity | null>(null);
   const [pendingQuestion, setPendingQuestion] = useState<PendingQuestion | null>(null);
+  const [loadingQuestion, setLoadingQuestion] = useState<{ id: string; text: string } | null>(null);
   const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState(false);
+  const [operationMessage, setOperationMessage] = useState("");
   const [error, setError] = useState("");
   const [workspaceDialog, setWorkspaceDialog] = useState(false);
   const [projectDialog, setProjectDialog] = useState(false);
@@ -211,6 +220,16 @@ export function LiveResearchApp({
     if (onNotify) return onNotify(message);
     setLocalToasts((items) => [...items, message]);
     window.setTimeout(() => setLocalToasts((items) => items.slice(1)), 2800);
+  };
+
+  const beginOperation = (message: string) => {
+    setOperationMessage(message);
+    setBusy(true);
+  };
+
+  const endOperation = () => {
+    setBusy(false);
+    setOperationMessage("");
   };
 
   const selectedWorkspace = workspaces.find((workspace) => workspace.id === workspaceId) ?? null;
@@ -451,7 +470,7 @@ export function LiveResearchApp({
   };
 
   const openProjectDeletion = async (project: Project) => {
-    setBusy(true);
+    beginOperation(`Checking what will be deleted from ${project.name}`);
     setError("");
     try {
       const preview = await api.getProjectDeletionImpact(workspaceId, project.id);
@@ -459,14 +478,14 @@ export function LiveResearchApp({
     } catch (caught) {
       setError(messageOf(caught));
     } finally {
-      setBusy(false);
+      endOperation();
     }
   };
 
   const permanentlyDeleteProject = async (confirmation: string) => {
     if (!projectDeletion) return;
     const deletedProject = projectDeletion.project;
-    setBusy(true);
+    beginOperation(`Permanently deleting ${deletedProject.name}`);
     setError("");
     try {
       await api.deleteProject(workspaceId, deletedProject.id, confirmation);
@@ -485,13 +504,13 @@ export function LiveResearchApp({
     } catch (caught) {
       setError(messageOf(caught));
     } finally {
-      setBusy(false);
+      endOperation();
     }
   };
 
   const runTask = async (task: ResearchTask) => {
     if (!selectedProject) return;
-    setBusy(true);
+    beginOperation(`Queuing ${task.name}`);
     setError("");
     try {
       await api.runTask(workspaceId, selectedProject.id, task.task_id);
@@ -501,13 +520,13 @@ export function LiveResearchApp({
     } catch (caught) {
       setError(messageOf(caught));
     } finally {
-      setBusy(false);
+      endOperation();
     }
   };
 
   const toggleTask = async (task: ResearchTask) => {
     if (!selectedProject) return;
-    setBusy(true);
+    beginOperation(`${task.status === "active" ? "Pausing" : "Activating"} ${task.name}`);
     try {
       await api.updateTask(workspaceId, selectedProject.id, task.task_id, {
         status: task.status === "active" ? "paused" : "active",
@@ -517,13 +536,13 @@ export function LiveResearchApp({
     } catch (caught) {
       setError(messageOf(caught));
     } finally {
-      setBusy(false);
+      endOperation();
     }
   };
 
   const ask = async (question: string) => {
     if (!selectedProject || pendingQuestion) return;
-    setBusy(true);
+    beginOperation("Submitting the research question");
     setError("");
     try {
       const queued = await api.askQuestion(workspaceId, selectedProject.id, question);
@@ -554,28 +573,33 @@ export function LiveResearchApp({
     } catch (caught) {
       setError(messageOf(caught));
     } finally {
-      setBusy(false);
+      endOperation();
     }
   };
 
   const openQuestion = async (questionId: string) => {
-    setBusy(true);
+    const question = live.questions.find((item) => item.id === questionId);
+    setLoadingQuestion({ id: questionId, text: question?.question_text || "Saved research question" });
+    setAnswer(null);
+    beginOperation("Loading the saved research answer");
+    setError("");
     try {
       setAnswer(await api.getQuestion(workspaceId, questionId));
     } catch (caught) {
       setError(messageOf(caught));
     } finally {
-      setBusy(false);
+      setLoadingQuestion((current) => current?.id === questionId ? null : current);
+      endOperation();
     }
   };
 
   const openOpportunity = async (opportunityId: string) => {
     if (!selectedProject) return;
-    setBusy(true);
+    beginOperation("Loading the finding and its supporting evidence");
     setError("");
     try { setOpportunityDetail(await api.getOpportunity(workspaceId, selectedProject.id, opportunityId)); }
     catch (caught) { setError(messageOf(caught)); }
-    finally { setBusy(false); }
+    finally { endOperation(); }
   };
 
   const openProjectCreation = () => {
@@ -596,21 +620,21 @@ export function LiveResearchApp({
 
   const changeProgramStatus = async (program: ResearchProgram, status: "active" | "paused" | "stopped") => {
     if (!selectedProject) return;
-    setBusy(true); setError("");
+    beginOperation(`${status === "active" ? "Resuming" : status === "paused" ? "Pausing" : "Stopping"} ${program.name}`); setError("");
     try {
       await api.updateResearchProgram(workspaceId, selectedProject.id, program.id, status);
       await refreshProject();
       notify(status === "active" ? "Continuous scanning resumed" : status === "paused" ? "Continuous scanning paused" : "Research program stopped");
-    } catch (caught) { setError(messageOf(caught)); } finally { setBusy(false); }
+    } catch (caught) { setError(messageOf(caught)); } finally { endOperation(); }
   };
 
   const openProgramActivity = async (program: ResearchProgram) => {
     if (!selectedProject) return;
-    setBusy(true); setError("");
+    beginOperation(`Loading crawl activity for ${program.name}`); setError("");
     try {
       const frontier = await api.listDiscoveryFrontier(workspaceId, selectedProject.id, program.id);
       setProgramActivity({ program, frontier });
-    } catch (caught) { setError(messageOf(caught)); } finally { setBusy(false); }
+    } catch (caught) { setError(messageOf(caught)); } finally { endOperation(); }
   };
 
   const changeView = (nextView: ResearchView) => {
@@ -689,8 +713,8 @@ export function LiveResearchApp({
           {selectedProject && view === "signals" ? <Evidence artifacts={live.artifacts} concepts={live.concepts} onInvestigate={(artifact) => openInvestigation({ targetKind: "artifact", targetId: artifact.id, targetName: artifact.title || "Collected source", targetUri: artifact.canonical_url || undefined, parentInvestigationId: artifact.investigation_id || undefined })}/> : null}
           {selectedProject && view === "opportunities" ? <Findings opportunities={live.opportunities} observations={live.observations} onInvestigateFinding={(item) => void openOpportunity(item.id)} onInvestigateObservation={(item) => openInvestigation({ targetKind: "observation", targetId: item.id, targetName: item.entity_name || item.label || item.observation_type, targetUri: item.canonical_url || undefined })}/> : null}
           {selectedProject && view === "investigations" ? <Investigations investigations={live.investigations} onCreate={() => openInvestigation()}/> : null}
-          {selectedProject && view === "reports" ? <Answers questions={live.questions} active={answer} pending={pendingQuestion} busy={busy} onAsk={(question) => void ask(question)} onOpen={(id) => void openQuestion(id)}/> : null}
-          {selectedProject && view === "preferences" ? <PolicyRules rules={live.policyRules} canManage={canManageProjects} busy={busy} onCreate={() => setRuleEditor("new")} onReevaluate={async () => { setBusy(true); setError(""); try { const result = await api.reevaluateProjectPolicy(workspaceId, selectedProject.id); notify(`${result.artifactsQueued} analyzed artifacts queued for re-evaluation`); window.setTimeout(() => void refreshProject().catch(() => undefined), 5000); } catch (caught) { setError(messageOf(caught)); } finally { setBusy(false); } }} onEdit={(rule) => setRuleEditor(rule)} onToggle={async (rule) => { setBusy(true); setError(""); try { await api.updateProjectPolicyRule(workspaceId, selectedProject.id, rule.id, { expectedVersion: rule.version, status: rule.status === "active" ? "disabled" : "active" }); await refreshProject(); notify(`${rule.name} ${rule.status === "active" ? "disabled" : "enabled"}`); } catch (caught) { setError(messageOf(caught)); } finally { setBusy(false); } }} onDelete={async (rule) => { setBusy(true); setError(""); try { await api.deleteProjectPolicyRule(workspaceId, selectedProject.id, rule.id, rule.version); await refreshProject(); notify(`${rule.name} deleted`); } catch (caught) { setError(messageOf(caught)); } finally { setBusy(false); } }}/> : null}
+          {selectedProject && view === "reports" ? <Answers questions={live.questions} active={answer} pending={pendingQuestion} loadingQuestion={loadingQuestion} busy={busy} onAsk={(question) => void ask(question)} onOpen={(id) => void openQuestion(id)}/> : null}
+          {selectedProject && view === "preferences" ? <PolicyRules rules={live.policyRules} canManage={canManageProjects} busy={busy} onCreate={() => setRuleEditor("new")} onReevaluate={async () => { beginOperation("Queuing evidence for re-evaluation"); setError(""); try { const result = await api.reevaluateProjectPolicy(workspaceId, selectedProject.id); notify(`${result.artifactsQueued} analyzed artifacts queued for re-evaluation`); window.setTimeout(() => void refreshProject().catch(() => undefined), 5000); } catch (caught) { setError(messageOf(caught)); } finally { endOperation(); } }} onEdit={(rule) => setRuleEditor(rule)} onToggle={async (rule) => { beginOperation(`${rule.status === "active" ? "Disabling" : "Enabling"} ${rule.name}`); setError(""); try { await api.updateProjectPolicyRule(workspaceId, selectedProject.id, rule.id, { expectedVersion: rule.version, status: rule.status === "active" ? "disabled" : "active" }); await refreshProject(); notify(`${rule.name} ${rule.status === "active" ? "disabled" : "enabled"}`); } catch (caught) { setError(messageOf(caught)); } finally { endOperation(); } }} onDelete={async (rule) => { beginOperation(`Deleting ${rule.name}`); setError(""); try { await api.deleteProjectPolicyRule(workspaceId, selectedProject.id, rule.id, rule.version); await refreshProject(); notify(`${rule.name} deleted`); } catch (caught) { setError(messageOf(caught)); } finally { endOperation(); } }}/> : null}
           {selectedProject && ["sources", "signals", "opportunities", "reports"].includes(view) ? <PaginationControls pagination={pagination} loading={loading} onPage={changePage}/> : null}
         </section>
       </main>
@@ -698,7 +722,7 @@ export function LiveResearchApp({
 
     <ModalLayer active={modalOpen} dismissible={modalDismissible} onClose={closeActiveModal}>
     {workspaceDialog && <WorkspaceDialog busy={busy} onSubmit={async (name) => {
-      setBusy(true); setError("");
+      beginOperation("Creating the research workspace"); setError("");
       try {
         const workspace = await api.createWorkspace({ workspaceKey: `${toKey(name)}-${Date.now().toString(36).slice(-5)}`, name });
         const next = await api.listWorkspaces();
@@ -707,10 +731,10 @@ export function LiveResearchApp({
         await loadWorkspace(workspace.id);
         setProjectDialog(true);
         notify("Workspace created");
-      } catch (caught) { setError(messageOf(caught)); } finally { setBusy(false); }
+      } catch (caught) { setError(messageOf(caught)); } finally { endOperation(); }
     }}/>}
     {projectDialog && workspaceId && <ProjectDialog busy={busy} onClose={() => setProjectDialog(false)} onSubmit={async (input) => {
-      setBusy(true); setError("");
+      beginOperation("Creating the research project"); setError("");
       try {
         const project = await api.createProject(workspaceId, { ...input, projectKey: `${toKey(input.name)}-${Date.now().toString(36).slice(-5)}` });
         const next = await api.listProjects(workspaceId);
@@ -719,10 +743,10 @@ export function LiveResearchApp({
         await chooseProject(project.id);
         setTaskDialog(true);
         notify("Project created");
-      } catch (caught) { setError(messageOf(caught)); } finally { setBusy(false); }
+      } catch (caught) { setError(messageOf(caught)); } finally { endOperation(); }
     }}/>}
     {taskDialog && selectedProject && <TaskDialog sourceTypes={sourceTypes.filter((source) => source.connector_available)} busy={busy} onClose={() => setTaskDialog(false)} onSubmit={async (input) => {
-      setBusy(true); setError("");
+      beginOperation("Creating the collection task"); setError("");
       try {
         const suffix = Date.now().toString(36).slice(-6);
         const urls = input.value.split(/\r?\n/).map((value) => value.trim()).filter(Boolean);
@@ -744,24 +768,43 @@ export function LiveResearchApp({
         if (input.runNow) await api.runTask(workspaceId, selectedProject.id, created.collectionSpec.id);
         notify(input.runNow ? "Task created and queued" : "Task created");
         if (input.runNow) window.setTimeout(() => void refreshProject().catch(() => undefined), 2200);
-      } catch (caught) { setError(messageOf(caught)); } finally { setBusy(false); }
+      } catch (caught) { setError(messageOf(caught)); } finally { endOperation(); }
     }}/>}
     {programDialog && selectedProject && <ProgramDialog busy={busy} onClose={() => setProgramDialog(false)} onSubmit={async (input) => {
-      setBusy(true); setError("");
+      beginOperation("Starting the continuous research program"); setError("");
       try {
         await api.createResearchProgram(workspaceId, selectedProject.id, input as unknown as JsonObject);
         setProgramDialog(false);
         changeView("programs");
         await refreshProject();
         notify("Continuous research program started");
-      } catch (caught) { setError(messageOf(caught)); } finally { setBusy(false); }
+      } catch (caught) { setError(messageOf(caught)); } finally { endOperation(); }
     }}/>}
     {projectDeletion && <ProjectDeletionDialog project={projectDeletion.project} impact={projectDeletion.impact} busy={busy} onClose={() => setProjectDeletion(null)} onConfirm={(confirmation) => void permanentlyDeleteProject(confirmation)}/>}
-    {ruleEditor && selectedProject && <PolicyRuleDialog rule={ruleEditor === "new" ? null : ruleEditor} busy={busy} onClose={() => setRuleEditor(null)} onSubmit={async (input) => { setBusy(true); setError(""); try { if (ruleEditor === "new") await api.createProjectPolicyRule(workspaceId, selectedProject.id, input as unknown as JsonObject); else await api.updateProjectPolicyRule(workspaceId, selectedProject.id, ruleEditor.id, { ...input, expectedVersion: ruleEditor.version } as unknown as JsonObject); setRuleEditor(null); await refreshProject(); notify(ruleEditor === "new" ? "Policy rule created" : "Policy rule updated"); } catch (caught) { setError(messageOf(caught)); } finally { setBusy(false); } }}/>}
+    {ruleEditor && selectedProject && <PolicyRuleDialog
+      rule={ruleEditor === "new" ? null : ruleEditor}
+      busy={busy}
+      onClose={() => setRuleEditor(null)}
+      onSubmit={async (input) => {
+        beginOperation(ruleEditor === "new" ? "Creating the policy rule" : `Saving ${ruleEditor.name}`);
+        setError("");
+        try {
+          if (ruleEditor === "new") await api.createProjectPolicyRule(workspaceId, selectedProject.id, input as unknown as JsonObject);
+          else await api.updateProjectPolicyRule(workspaceId, selectedProject.id, ruleEditor.id, { ...input, expectedVersion: ruleEditor.version } as unknown as JsonObject);
+          setRuleEditor(null);
+          await refreshProject();
+          notify(ruleEditor === "new" ? "Policy rule created" : "Policy rule updated");
+        } catch (caught) {
+          setError(messageOf(caught));
+        } finally {
+          endOperation();
+        }
+      }}
+    />}
     {programActivity && <ProgramActivityDialog activity={programActivity} onClose={() => setProgramActivity(null)}/>}
     {opportunityDetail && <OpportunityDialog opportunity={opportunityDetail} onClose={() => setOpportunityDetail(null)}/>}
     {investigationSeed && selectedProject && <InvestigationDialog recipes={investigationRecipes} seed={investigationSeed} busy={busy} onClose={() => setInvestigationSeed(null)} onSubmit={async (input) => {
-      setBusy(true); setError("");
+      beginOperation("Starting the investigation"); setError("");
       try {
         const created = await api.createInvestigation(workspaceId, selectedProject.id, input as unknown as JsonObject);
         setInvestigationSeed(null);
@@ -770,8 +813,9 @@ export function LiveResearchApp({
         notify(created.status === "partial" ? "Investigation created with queue warnings" : "Investigation started");
         window.setTimeout(() => void refreshProject().catch(() => undefined), 2500);
         window.setTimeout(() => void refreshProject().catch(() => undefined), 8000);
-      } catch (caught) { setError(messageOf(caught)); } finally { setBusy(false); }
+      } catch (caught) { setError(messageOf(caught)); } finally { endOperation(); }
     }}/>}
+    {operationMessage && <OperationStatus message={operationMessage}/>}
     </ModalLayer>
     <div className="toast-region" aria-live="polite">{localToasts.map((toast, index) => <div className="toast" key={`${toast}-${index}`}><Icon name="check"/><span>{toast}</span></div>)}</div>
   </div>;
@@ -978,10 +1022,10 @@ function NumberField({ id, label, value, onChange }: { id: string; label: string
   return <div className="form-row"><label htmlFor={id}>{label}</label><input id={id} type="number" min={0} className="form-control" value={value} onChange={(event) => onChange(Number(event.target.value))}/></div>;
 }
 
-function Answers({ questions, active, pending, busy, onAsk, onOpen }: { questions: QuestionSummary[]; active: QuestionResult | null; pending: PendingQuestion | null; busy: boolean; onAsk: (question: string) => void; onOpen: (id: string) => void }) {
+function Answers({ questions, active, pending, loadingQuestion, busy, onAsk, onOpen }: { questions: QuestionSummary[]; active: QuestionResult | null; pending: PendingQuestion | null; loadingQuestion: { id: string; text: string } | null; busy: boolean; onAsk: (question: string) => void; onOpen: (id: string) => void }) {
   const [question, setQuestion] = useState("");
   const submit = (event: FormEvent) => { event.preventDefault(); const value = question.trim(); if (value) { onAsk(value); setQuestion(""); } };
-  return <><PageHead kicker="Evidence-grounded research" title="Ask the collected evidence a focused question." description="Question and answer history comes from your user-owned OpenWebUI chats. Evidence citations are saved with each research chat; insufficient evidence produces an explicit limitation."/><div className="answer-layout"><section className="panel"><form className="question-form" onSubmit={submit}><label htmlFor="research-question-live">QUESTION</label><textarea id="research-question-live" className="form-control" value={question} onChange={(event) => setQuestion(event.target.value)} placeholder="What complaints and requested features recur most often?" required/><div className="form-actions"><button className="button primary" disabled={Boolean(pending) || busy || question.trim().length < 3}><Icon name="spark"/>{pending ? "Researching…" : "Ask evidence"}</button></div></form><div className="panel-head"><div><h2>OpenWebUI history</h2><p>Open a saved answer to inspect its evidence citations.</p></div></div><div className="question-list">{questions.length === 0 ? <div className="empty-state"><strong>No saved research chats yet</strong>Ask after collecting at least one artifact.</div> : questions.map((item) => <button className="question-row" onClick={() => onOpen(item.id)} key={item.id}><span><strong>{item.question_text}</strong><small>{formatTime(item.created_at)} · OpenWebUI</small></span><Status value={item.status}/></button>)}</div></section><section className="panel answer-panel"><div className="panel-head"><div><h2>Answer</h2><p>Loaded from your OpenWebUI research history.</p></div></div>{pending ? <div className="answer-loading" role="status" aria-live="polite"><span className="answer-loading-spinner" aria-hidden="true"/><div><strong>Researching your evidence</strong><p>{pending.questionText}</p><small>You can continue using the rest of the app while OpenWebUI prepares this answer.</small></div></div> : active?.answer ? <div className="answer-body"><p className="answer-text">{active.answer.answer_text}</p><div className="section-kicker">Citations</div>{active.citations.map((citation) => <div className="evidence-quote" key={`${citation.evidence_item_id}-${citation.ordinal}`}><p><strong>[{citation.ordinal}]</strong> {citation.excerpt || citation.claim_text || "Supporting evidence"}</p><span>{citation.artifact_title || "Source artifact"}{citation.canonical_url ? <> · <a href={citation.canonical_url} target="_blank" rel="noreferrer">Open source ↗</a></> : null}</span></div>)}</div> : <div className="empty-state"><strong>Select or ask a question</strong>The OpenWebUI answer and its citations will appear here.</div>}</section></div></>;
+  return <><PageHead kicker="Evidence-grounded research" title="Ask the collected evidence a focused question." description="Question and answer history comes from your user-owned OpenWebUI chats. Evidence citations are saved with each research chat; insufficient evidence produces an explicit limitation."/><div className="answer-layout"><section className="panel"><form className="question-form" onSubmit={submit}><label htmlFor="research-question-live">QUESTION</label><textarea id="research-question-live" className="form-control" value={question} onChange={(event) => setQuestion(event.target.value)} placeholder="What complaints and requested features recur most often?" required/><div className="form-actions"><button className="button primary" disabled={Boolean(pending) || busy || question.trim().length < 3}><Icon name="spark"/>{pending ? "Researching…" : "Ask evidence"}</button></div></form><div className="panel-head"><div><h2>OpenWebUI history</h2><p>Open a saved answer to inspect its evidence citations.</p></div></div><div className="question-list">{questions.length === 0 ? <div className="empty-state"><strong>No saved research chats yet</strong>Ask after collecting at least one artifact.</div> : questions.map((item) => <button className={`question-row ${loadingQuestion?.id === item.id ? "loading" : ""}`} disabled={busy} aria-busy={loadingQuestion?.id === item.id} onClick={() => onOpen(item.id)} key={item.id}><span><strong>{item.question_text}</strong><small>{loadingQuestion?.id === item.id ? "Loading answer…" : `${formatTime(item.created_at)} · OpenWebUI`}</small></span>{loadingQuestion?.id === item.id ? <span className="question-row-spinner" aria-hidden="true"/> : <Status value={item.status}/>}</button>)}</div></section><section className="panel answer-panel" aria-busy={Boolean(loadingQuestion)}><div className="panel-head"><div><h2>Answer</h2><p>Loaded from your OpenWebUI research history.</p></div></div>{loadingQuestion ? <div className="answer-loading" role="status" aria-live="polite"><span className="answer-loading-spinner" aria-hidden="true"/><div><strong>Loading the saved answer</strong><p>{loadingQuestion.text}</p><small>The answer and its evidence citations will appear here as soon as they are ready.</small></div></div> : pending ? <div className="answer-loading" role="status" aria-live="polite"><span className="answer-loading-spinner" aria-hidden="true"/><div><strong>Researching your evidence</strong><p>{pending.questionText}</p><small>You can continue using the rest of the app while OpenWebUI prepares this answer.</small></div></div> : active?.answer ? <div className="answer-body"><p className="answer-text">{active.answer.answer_text}</p><div className="section-kicker">Citations</div>{active.citations.map((citation) => <div className="evidence-quote" key={`${citation.evidence_item_id}-${citation.ordinal}`}><p><strong>[{citation.ordinal}]</strong> {citation.excerpt || citation.claim_text || "Supporting evidence"}</p><span>{citation.artifact_title || "Source artifact"}{citation.canonical_url ? <> · <a href={citation.canonical_url} target="_blank" rel="noreferrer">Open source ↗</a></> : null}</span></div>)}</div> : <div className="empty-state"><strong>Select or ask a question</strong>The OpenWebUI answer and its citations will appear here.</div>}</section></div></>;
 }
 
 function WorkspaceDialog({ busy, onSubmit }: { busy: boolean; onSubmit: (name: string) => void }) {

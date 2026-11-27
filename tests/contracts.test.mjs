@@ -45,6 +45,9 @@ test("research loading and mobile navigation remain visible and contained", asyn
   ]);
   assert.match(liveAppSource, /className={`research-loading/);
   assert.match(liveAppSource, /aria-busy={loading}/);
+  assert.match(liveAppSource, /Loading the saved answer/);
+  assert.match(liveAppSource, /className="operation-status"/);
+  assert.match(liveAppSource, /aria-busy={Boolean\(loadingQuestion\)}/);
   assert.match(liveAppSource, /sidebar-backdrop/);
   assert.match(liveAppSource, /aria-expanded={sidebarOpen}/);
   assert.match(liveAppSource, /onOverlayChange\?\.\(sidebarOpen \|\| modalOpen\)/);
@@ -60,4 +63,6 @@ test("research loading and mobile navigation remain visible and contained", asyn
   assert.match(styles, /env\(safe-area-inset-bottom\)/);
   assert.match(styles, /\.sidebar-backdrop\.open/);
   assert.match(styles, /\.opportunity-dialog \.evidence-quote p/);
+  assert.match(styles, /\.operation-status/);
+  assert.match(styles, /\.question-row-spinner/);
 });
