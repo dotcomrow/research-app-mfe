@@ -30,18 +30,31 @@ function readStyleNonce(): string {
 }
 
 export function mountResearchApp(element: HTMLElement, options: ResearchAppOptions = {}): ResearchAppHandle {
+  const ownerDocument = element.ownerDocument;
   const shadow = element.shadowRoot ?? element.attachShadow({ mode: "open" });
   shadow.replaceChildren();
 
-  const style = document.createElement("style");
+  const style = ownerDocument.createElement("style");
   const nonce = readStyleNonce();
   if (nonce) {
     style.nonce = nonce;
   }
   style.textContent = signalStyles;
-  const app = document.createElement("div");
+  const app = ownerDocument.createElement("div");
   app.id = "suncoast-signal-root";
   shadow.append(style, app);
+
+  const floatingHost = options.api ? ownerDocument.createElement("div") : null;
+  const floatingApp = floatingHost ? ownerDocument.createElement("div") : null;
+  if (floatingHost && floatingApp) {
+    floatingHost.setAttribute("data-suncoast-research-floating-layer", "true");
+    const floatingShadow = floatingHost.attachShadow({ mode: "open" });
+    const floatingStyle = ownerDocument.createElement("style");
+    if (nonce) floatingStyle.nonce = nonce;
+    floatingStyle.textContent = `:host { position: fixed; inset: 0; z-index: 40; pointer-events: none; }\n${signalStyles}`;
+    floatingShadow.append(floatingStyle, floatingApp);
+    ownerDocument.body.appendChild(floatingHost);
+  }
 
   const root: Root = createRoot(app);
   const setOverlayActive = (active: boolean) => {
@@ -62,6 +75,7 @@ export function mountResearchApp(element: HTMLElement, options: ResearchAppOptio
       workspaceName={options.workspaceName}
       onNotify={options.onNotify}
       onOverlayChange={setOverlayActive}
+      floatingLayer={floatingApp ?? undefined}
     /> : <SignalApp
       initialView={options.initialView}
       navigationStore={options.navigationStore}
@@ -77,6 +91,7 @@ export function mountResearchApp(element: HTMLElement, options: ResearchAppOptio
     unmount() {
       root.unmount();
       setOverlayActive(false);
+      floatingHost?.remove();
       shadow.replaceChildren();
     },
   };

@@ -58,6 +58,10 @@ test("research loading and mobile navigation remain visible and contained", asyn
   assert.match(modalSource, /addEventListener\("click", rememberTrigger, true\)/);
   assert.match(modalSource, /previousFocus\.focus\(\{ preventScroll: true \}\)/);
   assert.match(researchAppSource, /data-shell-overlay-active/);
+  assert.match(researchAppSource, /data-suncoast-research-floating-layer/);
+  assert.match(researchAppSource, /floatingHost\?\.remove\(\)/);
+  assert.match(liveAppSource, /createPortal\(/);
+  assert.match(styles, /\.signal-floating-root \.walkthrough-resume/);
   assert.match(styles, /max-height:\s*100dvh/);
   assert.match(styles, /overflow-y:\s*auto/);
   assert.match(styles, /env\(safe-area-inset-bottom\)/);

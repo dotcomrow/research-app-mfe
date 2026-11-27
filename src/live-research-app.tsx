@@ -1,5 +1,6 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import type { FormEvent, ReactNode } from "react";
+import { createPortal } from "react-dom";
 import type { JsonObject } from "@dotcomrow/shell-contract";
 import type {
   Artifact,
@@ -65,6 +66,7 @@ type LiveResearchAppProps = {
   workspaceName?: string;
   onNotify?: (message: string) => void;
   onOverlayChange?: (active: boolean) => void;
+  floatingLayer?: Element;
 };
 
 type LiveState = {
@@ -214,6 +216,7 @@ export function LiveResearchApp({
   workspaceName = "Research workspace",
   onNotify,
   onOverlayChange,
+  floatingLayer,
 }: LiveResearchAppProps) {
   const dark = useShellDarkMode(defaultTheme);
   const initialized = useRef(false);
@@ -1000,6 +1003,10 @@ export function LiveResearchApp({
     else if (walkthroughOpen) closeWalkthrough();
   };
   const modalDismissible = !workspaceDialog && !(busy && Boolean(projectDeletion || ruleEditor));
+  const guideSurface = <>
+    {guidedSetup.active && !modalOpen ? <GuidedSetupPanel stage={guidedSetup.stage} onAction={guidedSetupAction} onPause={pauseGuidedSetup} onRestart={startGuidedSetup}/> : null}
+    {walkthroughLoaded && !walkthroughProgress.completed && !guidedSetup.active && !modalOpen ? <button className="walkthrough-resume" onClick={openWalkthrough}><span><Icon name="report"/></span><strong>Research guide</strong><small>{guidedSetup.stage !== "workspace" ? "Resume hands-on setup" : `Step ${walkthroughProgress.step + 1} of ${RESEARCH_WALKTHROUGH_STEP_COUNT}`}</small></button> : null}
+  </>;
 
   return <div className="signal-root" data-theme={dark ? "dark" : "light"}>
     <div className="ambient ambient-one"/><div className="ambient ambient-two"/>
@@ -1188,8 +1195,7 @@ export function LiveResearchApp({
     />}
     {operationMessage && <OperationStatus message={operationMessage}/>}
     </ModalLayer>
-    {guidedSetup.active && !modalOpen ? <GuidedSetupPanel stage={guidedSetup.stage} onAction={guidedSetupAction} onPause={pauseGuidedSetup} onRestart={startGuidedSetup}/> : null}
-    {walkthroughLoaded && !walkthroughProgress.completed && !guidedSetup.active && !modalOpen ? <button className="walkthrough-resume" onClick={openWalkthrough}><span><Icon name="report"/></span><strong>Research guide</strong><small>{guidedSetup.stage !== "workspace" ? "Resume hands-on setup" : `Step ${walkthroughProgress.step + 1} of ${RESEARCH_WALKTHROUGH_STEP_COUNT}`}</small></button> : null}
+    {floatingLayer ? createPortal(<div className="signal-root signal-floating-root" data-theme={dark ? "dark" : "light"}>{guideSurface}</div>, floatingLayer) : guideSurface}
     <div className="toast-region" aria-live="polite">{localToasts.map((toast, index) => <div className="toast" key={`${toast}-${index}`}><Icon name="check"/><span>{toast}</span></div>)}</div>
   </div>;
 }

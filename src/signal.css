@@ -449,6 +449,9 @@ textarea.form-control { height: 76px; padding-top: 10px; resize: vertical; }
 .walkthrough-resume svg { width: 18px; }
 .walkthrough-resume strong { font-size: 10.5px; }
 .walkthrough-resume small { color: var(--muted); font-size: 8.5px; }
+.signal-floating-root { position: absolute; inset: 0; min-height: 0; background: transparent; overflow: visible; pointer-events: none; }
+.signal-floating-root::before { display: none; }
+.signal-floating-root .walkthrough-resume, .signal-floating-root .guided-setup-panel { position: absolute; pointer-events: auto; }
 .project-card.selected { border-color: var(--brand); box-shadow: 0 0 0 2px var(--brand-soft), var(--shadow); }
 .project-card-open { display: block; width: 100%; padding: 0; border: 0; background: transparent; color: inherit; text-align: left; cursor: pointer; font: inherit; }
 .project-card-actions { margin-top: 0; }
