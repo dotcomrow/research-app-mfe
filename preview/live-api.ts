@@ -1,5 +1,5 @@
 import type {
-  Artifact, CollectionRun, Concept, Investigation, InvestigationRecipe, Observation, Opportunity, Project, ProjectDeletionImpact, ProjectPolicyRule, QuestionResult,
+  Artifact, CollectionRun, Concept, DiscoveryFrontierEntry, Investigation, InvestigationRecipe, Observation, Opportunity, Project, ProjectDeletionImpact, ProjectPolicyRule, QuestionResult,
   QuestionSummary, ResearchApiClient, ResearchProgram, ResearchTask, SourceType, Workspace,
 } from "../src/research-api";
 
@@ -14,7 +14,7 @@ let projects: Project[] = [{
   description: "Find established products whose users repeatedly describe an unmet need.",
   research_question: "Which recurring complaints could support a focused paid product?", status: "active",
   created_at: now, updated_at: now, task_count: 3, run_count: 12, artifact_count: 148,
-  evidence_count: 212, observation_count: 37, finding_count: 0,
+  evidence_count: 212, observation_count: 37, finding_count: 2,
 }];
 
 const sourceTypes: SourceType[] = [
@@ -105,6 +105,23 @@ const observations: Observation[] = [
   artifact_title: artifacts[index % artifacts.length]!.title, canonical_url: artifacts[index % artifacts.length]!.canonical_url,
 }));
 
+const opportunities: Opportunity[] = [
+  {
+    id: "72000000-0000-4000-8000-000000000001", finding_type: "opportunity-candidate", title: "Functional opportunity with a long evidence-backed title",
+    thesis: "A detailed opportunity summary can contain long source language and must leave the score visible without overflowing the card at narrow widths.",
+    status: "active", priority: "urgent", current_score: 100, score_version: "preview-v1", evidence_count: 11,
+    metrics: { reasons: ["default-policy", "independent-source-support", "feature-request-convergence", "recurring-complaints", "promotion-threshold"] },
+    first_seen_at: now, last_seen_at: now, created_at: now, updated_at: now, evidence: [],
+  },
+  {
+    id: "72000000-0000-4000-8000-000000000002", finding_type: "opportunity-candidate", title: "Business opportunity",
+    thesis: "A second card verifies that repeated findings remain aligned throughout a responsive list.",
+    status: "active", priority: "normal", current_score: 87, score_version: "preview-v1", evidence_count: 6,
+    metrics: { reasons: ["independent-source-support", "recurring-complaints"] },
+    first_seen_at: now, last_seen_at: now, created_at: now, updated_at: now, evidence: [],
+  },
+];
+
 let questions: QuestionSummary[] = [{
   id: "90000000-0000-4000-8000-000000000001", question_text: "What is the clearest small-product opportunity?",
   status: "answered", created_at: now, answered_at: now, answer_id: "91000000-0000-4000-8000-000000000001",
@@ -127,7 +144,22 @@ const investigationRecipes: InvestigationRecipe[] = [
 ];
 
 let investigations: Investigation[] = [];
-let programs: ResearchProgram[] = [];
+let programs: ResearchProgram[] = [{
+  id: "95000000-0000-4000-8000-000000000001", program_key: "emerging-customer-app-opportunities",
+  name: "Emerging Customer App Opportunities", description: "Continuously scan public sources for repeated customer pain.",
+  status: "active", mode: "continuous", seed_terms: ["customer app opportunities"], seed_urls: [],
+  discovery_policy: { follow_links: true, max_depth: 2 }, revisit_policy: { broad_interval: "1d" }, budget: { max_pages_per_cycle: 100 },
+  source_count: 3, task_count: 6, frontier_count: 42, frontier_pending: 2, frontier_indexed: 39,
+  last_frontier_fetch_at: now, created_at: now, updated_at: now,
+}];
+const frontier: DiscoveryFrontierEntry[] = Array.from({ length: 42 }, (_, index) => ({
+  id: `96000000-0000-4000-8000-${String(index + 1).padStart(12, "0")}`, parent_frontier_id: null,
+  canonical_url: `https://example.com/research/customer-opportunity-${index + 1}/a-long-descriptive-source-path`,
+  depth: index % 3, priority: 100 - index, status: index === 41 ? "failed" : index < 2 ? "pending" : "indexed",
+  attempts: index === 41 ? 3 : 0, last_http_status: index === 41 ? 503 : 200, last_content_sha256: null,
+  last_fetched_at: index < 2 ? null : now, next_fetch_at: now, discovered_from: index === 0 ? "seed" : "scheduled-source",
+  metadata: {}, error_summary: index === 41 ? "Preview retry exhausted" : null, created_at: now, updated_at: now,
+}));
 let policyRules: ProjectPolicyRule[] = [];
 
 export function createPreviewResearchApi(): ResearchApiClient {
@@ -229,7 +261,7 @@ export function createPreviewResearchApi(): ResearchApiClient {
       programs = programs.map((program) => program.id === programId ? { ...program, status, updated_at: new Date().toISOString() } : program);
       return { program: programs.find((program) => program.id === programId)! };
     },
-    listDiscoveryFrontier: async () => [],
+    listDiscoveryFrontier: async () => frontier,
     listTasks: async () => tasks,
     createTask: async (_workspaceId, _projectId, input) => {
       const id = crypto.randomUUID();
@@ -248,8 +280,24 @@ export function createPreviewResearchApi(): ResearchApiClient {
       };
     },
     updateTask: async (_workspaceId, _projectId, taskId, input) => {
-      tasks = tasks.map((task) => task.task_id === taskId ? { ...task, status: input.status ? String(input.status) : task.status } : task);
+      tasks = tasks.map((task) => task.task_id === taskId ? {
+        ...task,
+        name: input.name ? String(input.name) : task.name,
+        status: input.status ? String(input.status) : task.status,
+        query_text: input.queryText !== undefined ? String(input.queryText) : task.query_text,
+        schedule_type: input.scheduleType ? String(input.scheduleType) : task.schedule_type,
+        schedule_expression: input.scheduleExpression === null ? null : input.scheduleExpression !== undefined ? String(input.scheduleExpression) : task.schedule_expression,
+      } : task);
       return { task: tasks.find((task) => task.task_id === taskId)! };
+    },
+    deleteTask: async (_workspaceId, _projectId, taskId, confirmation) => {
+      const task = tasks.find((item) => item.task_id === taskId);
+      if (!task) throw new Error("collection_spec_not_found");
+      if (task.name !== confirmation) throw new Error("collection_task_name_confirmation_mismatch");
+      const taskRuns = runs.filter((run) => run.task_id === taskId);
+      tasks = tasks.filter((item) => item.task_id !== taskId);
+      runs = runs.filter((run) => run.task_id !== taskId);
+      return { deletedTaskId: taskId, impact: { task_id: taskId, task_name: task.name, run_count: taskRuns.length, artifact_count: taskRuns.reduce((sum, run) => sum + run.artifacts_created, 0) }, artifactsRetained: true, orphanedQueryRemoved: true, orphanedSourceConnectionRemoved: true };
     },
     runTask: async (_workspaceId, _projectId, taskId) => {
       runs = [{
@@ -264,8 +312,8 @@ export function createPreviewResearchApi(): ResearchApiClient {
     listArtifacts: async (_workspaceId, _projectId, limit = 20, offset = 0) => ({ items: artifacts.slice(offset, offset + limit), pagination: { limit, offset, hasMore: artifacts.length > offset + limit } }),
     listConcepts: async (_workspaceId, _projectId, limit = 20, offset = 0) => ({ items: concepts.slice(offset, offset + limit), pagination: { limit, offset, hasMore: concepts.length > offset + limit } }),
     listObservations: async (_workspaceId, _projectId, limit = 30, offset = 0) => ({ items: observations.slice(offset, offset + limit), pagination: { limit, offset, hasMore: observations.length > offset + limit } }),
-    listOpportunities: async (_workspaceId, _projectId, limit = 20, offset = 0) => ({ items: [] as Opportunity[], pagination: { limit, offset, hasMore: false } }),
-    getOpportunity: async () => { throw new Error("No preview opportunity is available"); },
+    listOpportunities: async (_workspaceId, _projectId, limit = 20, offset = 0) => ({ items: opportunities.slice(offset, offset + limit), pagination: { limit, offset, hasMore: opportunities.length > offset + limit } }),
+    getOpportunity: async (_workspaceId, _projectId, opportunityId) => opportunities.find((item) => item.id === opportunityId) ?? opportunities[0]!,
     listQuestions: async (_workspaceId, _projectId, limit = 20, offset = 0) => ({ items: questions.slice(offset, offset + limit), pagination: { limit, offset, hasMore: questions.length > offset + limit } }),
     askQuestion: async (_workspaceId, _projectId, question) => {
       const id = crypto.randomUUID();

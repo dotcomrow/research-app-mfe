@@ -127,6 +127,14 @@ export type CreatedTask = {
   collectionSpec: { id: string; spec_key: string; name: string; status: string; schedule_type: string };
 };
 
+export type DeletedTask = {
+  deletedTaskId: string;
+  impact: { task_id: string; task_name: string; run_count: number; artifact_count: number };
+  artifactsRetained: boolean;
+  orphanedQueryRemoved: boolean;
+  orphanedSourceConnectionRemoved: boolean;
+};
+
 export type CollectionRun = {
   id: string;
   task_id: string;
@@ -481,6 +489,10 @@ export function createResearchApiClient(runtime: ShellRuntimeV1) {
     updateTask: async (workspaceId: string, projectId: string, taskId: string, input: JsonObject) =>
       request<{ task: ResearchTask }>("updateResearchTask", {
         workspaceId, path: { projectId, specId: taskId }, body: input,
+      }),
+    deleteTask: async (workspaceId: string, projectId: string, taskId: string, confirmation: string) =>
+      request<DeletedTask>("deleteResearchTask", {
+        workspaceId, path: { projectId, specId: taskId }, body: { confirmation },
       }),
     runTask: async (workspaceId: string, projectId: string, taskId: string) =>
       request<{ requestId: string; status: string }>("queueCollectionRun", {
