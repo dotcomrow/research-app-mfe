@@ -110,6 +110,8 @@ export type ResearchTask = {
   source_type_key: string;
   source_name: string;
   source_status: string;
+  credential_ref: string | null;
+  connection_configuration: JsonValue;
   query_text: string | null;
   query_definition: JsonValue;
   latest_run_id: string | null;
@@ -311,6 +313,13 @@ export type DiscoveryFrontierEntry = {
   updated_at: string;
 };
 
+export type DiscoveryFrontierSummary = {
+  total: number;
+  pending: number;
+  indexed: number;
+  failed: number;
+};
+
 export type QuestionSummary = {
   id: string;
   question_text: string;
@@ -337,7 +346,7 @@ export type QuestionResult = {
   }>;
 };
 
-export type Pagination = { limit: number; offset: number; hasMore: boolean };
+export type Pagination = { limit: number; offset: number; hasMore: boolean; total?: number };
 export type PagedResult<T> = { items: T[]; pagination: Pagination };
 
 type RequestOptions = {
@@ -476,10 +485,12 @@ export function createResearchApiClient(runtime: ShellRuntimeV1) {
       request<{ program: ResearchProgram }>("updateResearchProgram", {
         workspaceId, path: { projectId, programId }, body: { status },
       }),
-    listDiscoveryFrontier: async (workspaceId: string, projectId: string, programId: string) =>
-      (await request<{ frontier: DiscoveryFrontierEntry[] }>("listDiscoveryFrontier", {
-        workspaceId, path: { projectId, programId }, query: { limit: 200 },
-      })).frontier,
+    listDiscoveryFrontier: async (workspaceId: string, projectId: string, programId: string, limit = 10, offset = 0) => {
+      const response = await request<{ frontier: DiscoveryFrontierEntry[]; pagination: Pagination; summary: DiscoveryFrontierSummary }>("listDiscoveryFrontier", {
+        workspaceId, path: { projectId, programId }, query: { limit, offset },
+      });
+      return { items: response.frontier, pagination: response.pagination, summary: response.summary };
+    },
     listTasks: async (workspaceId: string, projectId: string) =>
       (await request<{ tasks: ResearchTask[] }>("listResearchTasks", { workspaceId, path: { projectId } })).tasks,
     createTask: async (workspaceId: string, projectId: string, input: JsonObject) =>

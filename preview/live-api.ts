@@ -32,6 +32,7 @@ let tasks: ResearchTask[] = [
     task_id: "30000000-0000-4000-8000-000000000001", spec_key: "reddit-pain", name: "Reddit complaint scan",
     status: "active", schedule_type: "interval", schedule_expression: "6h", schedule_timezone: "UTC", next_run_at: now,
     source_type_key: "public-api", source_name: "Reddit public search", source_status: "configured",
+    credential_ref: null, connection_configuration: { endpoint: "https://www.reddit.com/search.json", method: "GET", protocol: "rest" },
     query_text: "apps frustrating OR missing feature", query_definition: {},
     latest_run_id: "40000000-0000-4000-8000-000000000001", latest_run_status: "succeeded",
     latest_run_requested_at: now, latest_run_finished_at: now, latest_records_seen: 64,
@@ -41,6 +42,7 @@ let tasks: ResearchTask[] = [
     task_id: "30000000-0000-4000-8000-000000000002", spec_key: "product-feeds", name: "Product and launch feeds",
     status: "active", schedule_type: "interval", schedule_expression: "12h", schedule_timezone: "UTC", next_run_at: now,
     source_type_key: "rss-atom", source_name: "Launch feeds", source_status: "configured",
+    credential_ref: null, connection_configuration: {},
     query_text: "productivity workflow finance", query_definition: {},
     latest_run_id: "40000000-0000-4000-8000-000000000002", latest_run_status: "succeeded",
     latest_run_requested_at: now, latest_run_finished_at: now, latest_records_seen: 91,
@@ -50,6 +52,7 @@ let tasks: ResearchTask[] = [
     task_id: "30000000-0000-4000-8000-000000000003", spec_key: "interview-notes", name: "Founder interview notes",
     status: "paused", schedule_type: "manual", schedule_expression: null, schedule_timezone: "UTC", next_run_at: null,
     source_type_key: "manual-note", source_name: "Interview notes", source_status: "configured",
+    credential_ref: null, connection_configuration: {},
     query_text: "manual customer discovery", query_definition: {}, latest_run_id: null, latest_run_status: null,
     latest_run_requested_at: null, latest_run_finished_at: null, latest_records_seen: null,
     latest_artifacts_created: null, latest_error_summary: null,
@@ -261,7 +264,11 @@ export function createPreviewResearchApi(): ResearchApiClient {
       programs = programs.map((program) => program.id === programId ? { ...program, status, updated_at: new Date().toISOString() } : program);
       return { program: programs.find((program) => program.id === programId)! };
     },
-    listDiscoveryFrontier: async () => frontier,
+    listDiscoveryFrontier: async (_workspaceId, _projectId, _programId, limit = 10, offset = 0) => ({
+      items: frontier.slice(offset, offset + limit),
+      pagination: { limit, offset, hasMore: frontier.length > offset + limit, total: frontier.length },
+      summary: { total: frontier.length, pending: 2, indexed: 39, failed: 1 },
+    }),
     listTasks: async () => tasks,
     createTask: async (_workspaceId, _projectId, input) => {
       const id = crypto.randomUUID();
@@ -270,6 +277,7 @@ export function createPreviewResearchApi(): ResearchApiClient {
         schedule_type: String(input.scheduleType), schedule_expression: input.scheduleExpression ? String(input.scheduleExpression) : null,
         schedule_timezone: String(input.scheduleTimezone), next_run_at: null, source_type_key: String(input.sourceTypeKey),
         source_name: String(input.name), source_status: "configured", query_text: input.queryText ? String(input.queryText) : null,
+        credential_ref: input.credentialRef ? String(input.credentialRef) : null, connection_configuration: input.configuration ?? {},
         query_definition: {}, latest_run_id: null, latest_run_status: null, latest_run_requested_at: null,
         latest_run_finished_at: null, latest_records_seen: null, latest_artifacts_created: null, latest_error_summary: null,
       }, ...tasks];
@@ -287,6 +295,8 @@ export function createPreviewResearchApi(): ResearchApiClient {
         query_text: input.queryText !== undefined ? String(input.queryText) : task.query_text,
         schedule_type: input.scheduleType ? String(input.scheduleType) : task.schedule_type,
         schedule_expression: input.scheduleExpression === null ? null : input.scheduleExpression !== undefined ? String(input.scheduleExpression) : task.schedule_expression,
+        credential_ref: input.credentialRef === null ? null : input.credentialRef !== undefined ? String(input.credentialRef) : task.credential_ref,
+        connection_configuration: input.connectionConfiguration ?? task.connection_configuration,
       } : task);
       return { task: tasks.find((task) => task.task_id === taskId)! };
     },

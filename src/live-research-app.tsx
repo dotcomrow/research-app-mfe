@@ -7,6 +7,7 @@ import type {
   CollectionRun,
   Concept,
   DiscoveryFrontierEntry,
+  DiscoveryFrontierSummary,
   Investigation,
   InvestigationRecipe,
   Observation,
@@ -119,6 +120,154 @@ type PendingQuestion = {
   workspaceId: string;
   projectId: string;
 };
+
+type TaskFormInput = {
+  name: string;
+  sourceTypeKey: string;
+  value: string;
+  scheduleType: string;
+  scheduleExpression: string;
+  runNow: boolean;
+  credentialRef?: string | null;
+  configuration: JsonObject;
+  queryText: string;
+  queryDefinition: JsonObject;
+};
+
+type PublicApiFormState = {
+  endpoint: string;
+  protocol: "rest" | "graphql";
+  method: "GET" | "POST" | "PUT" | "PATCH";
+  authType: "none" | "bearer" | "api-key" | "basic" | "oauth2-client-credentials";
+  credentialRef: string;
+  apiKeyName: string;
+  apiKeyLocation: "header" | "query";
+  basicUsername: string;
+  oauthTokenUrl: string;
+  oauthClientId: string;
+  oauthScopes: string;
+  oauthAudience: string;
+  headers: string;
+  queryParameters: string;
+  requestBody: string;
+  graphQlQuery: string;
+  variables: string;
+  recordsPath: string;
+  idPath: string;
+  titlePath: string;
+  urlPath: string;
+  contentPath: string;
+  publishedAtPath: string;
+  responseSchema: string;
+  paginationType: "none" | "page" | "offset" | "cursor";
+  pageParameter: string;
+  pageSizeParameter: string;
+  cursorParameter: string;
+  nextCursorPath: string;
+  pageSize: string;
+  maxPages: string;
+  delayMs: string;
+};
+
+const defaultPublicApiForm: PublicApiFormState = {
+  endpoint: "", protocol: "rest", method: "GET", authType: "none", credentialRef: "",
+  apiKeyName: "X-API-Key", apiKeyLocation: "header", basicUsername: "", oauthTokenUrl: "", oauthClientId: "", oauthScopes: "", oauthAudience: "", headers: "{}", queryParameters: "{}",
+  requestBody: "{}", graphQlQuery: "", variables: "{}", recordsPath: "", idPath: "id", titlePath: "title",
+  urlPath: "url", contentPath: "", publishedAtPath: "", responseSchema: "", paginationType: "none",
+  pageParameter: "page", pageSizeParameter: "limit", cursorParameter: "cursor", nextCursorPath: "next_cursor",
+  pageSize: "50", maxPages: "1", delayMs: "0",
+};
+
+function parseJsonObject(value: string, label: string): JsonObject {
+  const parsed = JSON.parse(value || "{}");
+  if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) throw new Error(`${label} must be a JSON object.`);
+  return parsed as JsonObject;
+}
+
+function publicApiPayload(form: PublicApiFormState): { credentialRef: string | null; configuration: JsonObject; queryText: string; queryDefinition: JsonObject } {
+  const endpoint = form.endpoint.trim();
+  const url = new URL(endpoint);
+  if (!(url.protocol === "https:" || url.protocol === "http:")) throw new Error("The API endpoint must use HTTP or HTTPS.");
+  const headers = parseJsonObject(form.headers, "Headers");
+  const forbiddenHeader = Object.keys(headers).find((key) => ["authorization", "proxy-authorization", "cookie", "set-cookie", "x-api-key"].includes(key.toLowerCase()));
+  if (forbiddenHeader) throw new Error(`${forbiddenHeader} is sensitive. Store its value in Vault and configure Authentication instead.`);
+  const queryParameters = parseJsonObject(form.queryParameters, "Query parameters");
+  const requestBody = form.protocol === "rest" && form.method !== "GET" ? parseJsonObject(form.requestBody, "Request body") : {};
+  const variables = form.protocol === "graphql" ? parseJsonObject(form.variables, "GraphQL variables") : {};
+  const responseSchema = form.responseSchema.trim() ? parseJsonObject(form.responseSchema, "Response schema") : {};
+  const credentialRef = form.authType === "none" ? null : form.credentialRef.trim();
+  if (credentialRef && !/^secret\/research-api-[A-Za-z0-9_-]+$/.test(credentialRef)) throw new Error("Credential references must use a flat secret/research-api-<name> path whose only key is value.");
+  if (form.authType !== "none" && !credentialRef) throw new Error("Authentication requires a Vault credential reference.");
+  if (form.authType === "api-key" && !form.apiKeyName.trim()) throw new Error("API key authentication requires a header or query-parameter name.");
+  if (form.authType === "basic" && !form.basicUsername.trim()) throw new Error("Basic authentication requires a username; its password comes from Vault.");
+  if (form.authType === "oauth2-client-credentials" && (!form.oauthTokenUrl.trim() || !form.oauthClientId.trim())) throw new Error("OAuth 2 client credentials require a token URL and client ID; the client secret comes from Vault.");
+  if (form.protocol === "graphql" && !form.graphQlQuery.trim()) throw new Error("GraphQL requests require a query or mutation.");
+  const pageSize = Math.min(500, Math.max(1, Number(form.pageSize) || 50));
+  const maxPages = Math.min(20, Math.max(1, Number(form.maxPages) || 1));
+  const delayMs = Math.min(10000, Math.max(0, Number(form.delayMs) || 0));
+  return {
+    credentialRef,
+    configuration: {
+      endpoint,
+      protocol: form.protocol,
+      method: form.protocol === "graphql" ? "POST" : form.method,
+      headers,
+      query_parameters: queryParameters,
+      auth: { type: form.authType, api_key_name: form.apiKeyName.trim(), api_key_location: form.apiKeyLocation, username: form.basicUsername.trim(), token_url: form.oauthTokenUrl.trim(), client_id: form.oauthClientId.trim(), scopes: form.oauthScopes.trim(), audience: form.oauthAudience.trim() },
+      pagination: { type: form.paginationType, page_parameter: form.pageParameter.trim(), page_size_parameter: form.pageSizeParameter.trim(), cursor_parameter: form.cursorParameter.trim(), next_cursor_path: form.nextCursorPath.trim(), page_size: pageSize, max_pages: maxPages },
+      rate_limit: { delay_ms: delayMs },
+    },
+    queryText: endpoint,
+    queryDefinition: {
+      request_body: requestBody,
+      graphql_query: form.graphQlQuery.trim(),
+      variables,
+      response: { records_path: form.recordsPath.trim(), id_path: form.idPath.trim(), title_path: form.titlePath.trim(), url_path: form.urlPath.trim(), content_path: form.contentPath.trim(), published_at_path: form.publishedAtPath.trim() },
+      response_schema: responseSchema,
+    },
+  };
+}
+
+function publicApiFormFromTask(task: ResearchTask): PublicApiFormState {
+  const configuration = task.connection_configuration && typeof task.connection_configuration === "object" && !Array.isArray(task.connection_configuration) ? task.connection_configuration as Record<string, unknown> : {};
+  const definition = task.query_definition && typeof task.query_definition === "object" && !Array.isArray(task.query_definition) ? task.query_definition as Record<string, unknown> : {};
+  const auth = configuration.auth && typeof configuration.auth === "object" && !Array.isArray(configuration.auth) ? configuration.auth as Record<string, unknown> : {};
+  const pagination = configuration.pagination && typeof configuration.pagination === "object" && !Array.isArray(configuration.pagination) ? configuration.pagination as Record<string, unknown> : {};
+  const rateLimit = configuration.rate_limit && typeof configuration.rate_limit === "object" && !Array.isArray(configuration.rate_limit) ? configuration.rate_limit as Record<string, unknown> : {};
+  const response = definition.response && typeof definition.response === "object" && !Array.isArray(definition.response) ? definition.response as Record<string, unknown> : {};
+  const json = (value: unknown, fallback = "{}") => value && typeof value === "object" && !Array.isArray(value) && Object.keys(value as Record<string, unknown>).length > 0 ? JSON.stringify(value, null, 2) : fallback;
+  return {
+    ...defaultPublicApiForm,
+    endpoint: String(configuration.endpoint ?? task.query_text ?? ""),
+    protocol: configuration.protocol === "graphql" ? "graphql" : "rest",
+    method: ["POST", "PUT", "PATCH"].includes(String(configuration.method)) ? String(configuration.method) as "POST" | "PUT" | "PATCH" : "GET",
+    authType: ["bearer", "api-key", "basic", "oauth2-client-credentials"].includes(String(auth.type)) ? String(auth.type) as "bearer" | "api-key" | "basic" | "oauth2-client-credentials" : "none",
+    credentialRef: task.credential_ref ?? "",
+    apiKeyName: String(auth.api_key_name ?? defaultPublicApiForm.apiKeyName),
+    apiKeyLocation: auth.api_key_location === "query" ? "query" : "header",
+    basicUsername: String(auth.username ?? ""),
+    oauthTokenUrl: String(auth.token_url ?? ""),
+    oauthClientId: String(auth.client_id ?? ""),
+    oauthScopes: String(auth.scopes ?? ""),
+    oauthAudience: String(auth.audience ?? ""),
+    headers: json(configuration.headers),
+    queryParameters: json(configuration.query_parameters),
+    requestBody: json(definition.request_body),
+    graphQlQuery: String(definition.graphql_query ?? ""),
+    variables: json(definition.variables),
+    recordsPath: String(response.records_path ?? ""),
+    idPath: String(response.id_path ?? "id"),
+    titlePath: String(response.title_path ?? "title"),
+    urlPath: String(response.url_path ?? "url"),
+    contentPath: String(response.content_path ?? ""),
+    publishedAtPath: String(response.published_at_path ?? ""),
+    responseSchema: json(definition.response_schema, ""),
+    paginationType: ["page", "offset", "cursor"].includes(String(pagination.type)) ? String(pagination.type) as "page" | "offset" | "cursor" : "none",
+    pageParameter: String(pagination.page_parameter ?? "page"), pageSizeParameter: String(pagination.page_size_parameter ?? "limit"),
+    cursorParameter: String(pagination.cursor_parameter ?? "cursor"), nextCursorPath: String(pagination.next_cursor_path ?? "next_cursor"),
+    pageSize: String(pagination.page_size ?? 50), maxPages: String(pagination.max_pages ?? 1), delayMs: String(rateLimit.delay_ms ?? 0),
+  };
+}
 
 type PreferenceLoadResult =
   | { ok: true; value: ResearchPreferences | null }
@@ -262,7 +411,7 @@ export function LiveResearchApp({
   const [taskDeletion, setTaskDeletion] = useState<ResearchTask | null>(null);
   const [investigationSeed, setInvestigationSeed] = useState<InvestigationSeed | null>(null);
   const [programDialog, setProgramDialog] = useState(false);
-  const [programActivity, setProgramActivity] = useState<{ program: ResearchProgram; frontier: DiscoveryFrontierEntry[] } | null>(null);
+  const [programActivity, setProgramActivity] = useState<{ program: ResearchProgram; frontier: DiscoveryFrontierEntry[]; pagination: Pagination; summary: DiscoveryFrontierSummary } | null>(null);
   const [ruleEditor, setRuleEditor] = useState<ProjectPolicyRule | "new" | null>(null);
   const [walkthroughOpen, setWalkthroughOpen] = useState(false);
   const [walkthroughLoaded, setWalkthroughLoaded] = useState(false);
@@ -886,8 +1035,18 @@ export function LiveResearchApp({
     if (!selectedProject) return;
     beginOperation(`Loading crawl activity for ${program.name}`); setError("");
     try {
-      const frontier = await api.listDiscoveryFrontier(workspaceId, selectedProject.id, program.id);
-      setProgramActivity({ program, frontier });
+      const limit = window.innerWidth <= 580 ? 4 : window.innerHeight <= 800 ? 7 : 10;
+      const result = await api.listDiscoveryFrontier(workspaceId, selectedProject.id, program.id, limit, 0);
+      setProgramActivity({ program, frontier: result.items, pagination: result.pagination, summary: result.summary });
+    } catch (caught) { setError(messageOf(caught)); } finally { endOperation(); }
+  };
+
+  const changeProgramActivityPage = async (offset: number) => {
+    if (!selectedProject || !programActivity) return;
+    beginOperation(`Loading page ${Math.floor(offset / programActivity.pagination.limit) + 1} of ${programActivity.program.name}`); setError("");
+    try {
+      const result = await api.listDiscoveryFrontier(workspaceId, selectedProject.id, programActivity.program.id, programActivity.pagination.limit, offset);
+      setProgramActivity({ ...programActivity, frontier: result.items, pagination: result.pagination, summary: result.summary });
     } catch (caught) { setError(messageOf(caught)); } finally { endOperation(); }
   };
 
@@ -1231,17 +1390,15 @@ export function LiveResearchApp({
           }
         }
         const suffix = Date.now().toString(36).slice(-6);
-        const urls = input.value.split(/\r?\n/).map((value) => value.trim()).filter(Boolean);
-        const manual = input.sourceTypeKey === "manual-note";
-        const publicWeb = input.sourceTypeKey === "public-web";
         const created = await api.createTask(workspaceId, selectedProject.id, {
           sourceTypeKey: input.sourceTypeKey,
           connectionKey: `${toKey(input.name)}-${suffix}`,
           name: input.name,
-          configuration: publicWeb ? { url: urls[0] } : {},
+          credentialRef: input.credentialRef ?? undefined,
+          configuration: input.configuration,
           queryKey: `${toKey(input.name)}-${suffix}`,
-          queryText: publicWeb ? urls[0] : input.value,
-          queryDefinition: manual ? { title: input.name, content: input.value } : publicWeb ? { title: input.name, urls } : { title: input.name, query: input.value },
+          queryText: input.queryText,
+          queryDefinition: input.queryDefinition,
           scheduleType: input.scheduleType,
           scheduleExpression: input.scheduleType === "manual" ? undefined : input.scheduleExpression,
           scheduleTimezone: Intl.DateTimeFormat().resolvedOptions().timeZone || "UTC",
@@ -1261,19 +1418,16 @@ export function LiveResearchApp({
     {taskEditor && selectedProject && <TaskEditorDialog task={taskEditor} busy={busy} onClose={() => setTaskEditor(null)} onSubmit={async (input) => {
       beginOperation(`Saving ${taskEditor.name}`); setError("");
       try {
-        const urls = input.value.split(/\r?\n/).map((value) => value.trim()).filter(Boolean);
-        const manual = taskEditor.source_type_key === "manual-note";
-        const publicWeb = taskEditor.source_type_key === "public-web";
-        const existingDefinition = taskEditor.query_definition && typeof taskEditor.query_definition === "object" && !Array.isArray(taskEditor.query_definition) ? taskEditor.query_definition as JsonObject : {};
         await api.updateTask(workspaceId, selectedProject.id, taskEditor.task_id, {
           name: input.name,
           status: input.status,
           scheduleType: input.scheduleType,
           scheduleExpression: input.scheduleType === "manual" ? null : input.scheduleExpression,
           scheduleTimezone: taskEditor.schedule_timezone || Intl.DateTimeFormat().resolvedOptions().timeZone || "UTC",
-          queryText: publicWeb ? urls[0] : input.value,
-          queryDefinition: manual ? { ...existingDefinition, title: input.name, content: input.value } : publicWeb ? { ...existingDefinition, title: input.name, urls } : { ...existingDefinition, title: input.name, query: input.value },
-          ...(publicWeb ? { connectionConfiguration: { url: urls[0] } } : {}),
+          credentialRef: input.credentialRef ?? null,
+          connectionConfiguration: input.configuration,
+          queryText: input.queryText,
+          queryDefinition: input.queryDefinition,
         } as JsonObject);
         setTaskEditor(null);
         await refreshProject();
@@ -1325,7 +1479,7 @@ export function LiveResearchApp({
         }
       }}
     />}
-    {programActivity && <ProgramActivityDialog activity={programActivity} onClose={() => setProgramActivity(null)}/>}
+    {programActivity && <ProgramActivityDialog activity={programActivity} loading={busy} onPage={(offset) => void changeProgramActivityPage(offset)} onClose={() => setProgramActivity(null)}/>}
     {opportunityDetail && <OpportunityDialog opportunity={opportunityDetail} onClose={() => setOpportunityDetail(null)}/>}
     {investigationSeed && selectedProject && <InvestigationDialog recipes={investigationRecipes} seed={investigationSeed} busy={busy} onClose={() => setInvestigationSeed(null)} onSubmit={async (input) => {
       beginOperation("Starting the investigation"); setError("");
@@ -1482,10 +1636,18 @@ function Programs({ programs, busy, onCreate, onStatus, onOpen }: {
   return <><PageHead kicker="Always-on discovery" title="Configure the engine once, then let it keep scanning." description="Programs continuously revisit source searches, preserve new evidence, follow discovered links within their limits, and maintain a durable frontier until paused or stopped." action={<button className="button primary" onClick={onCreate}><Icon name="plus"/>New program</button>}/>{programs.length === 0 ? <div className="empty-state panel"><strong>No continuous programs yet</strong>Create a program with seed terms and sources to begin persistent scanning.</div> : <div className="program-grid">{programs.map((program) => <section className="panel program-card" key={program.id}><div className="panel-head"><div><div className="section-kicker">{program.mode} research</div><h2>{program.name}</h2><p>{program.description || "Always-on source discovery and monitoring."}</p></div><Status value={program.status}/></div><div className="program-metrics"><span><strong>{formatCount(program.source_count)}</strong>sources</span><span><strong>{formatCount(program.task_count)}</strong>scheduled scans</span><span><strong>{formatCount(program.frontier_pending)}</strong>pending URLs</span><span><strong>{formatCount(program.frontier_indexed)}</strong>indexed URLs</span></div><div className="card-meta"><button className="button compact subtle" disabled={busy} onClick={() => onOpen(program)}>View crawl activity →</button><div className="card-actions">{program.status === "active" ? <button className="button compact subtle" disabled={busy} onClick={() => onStatus(program, "paused")}>Pause</button> : program.status !== "stopped" ? <button className="button compact subtle" disabled={busy} onClick={() => onStatus(program, "active")}>Resume</button> : null}{program.status !== "stopped" ? <button className="button compact danger" disabled={busy} onClick={() => onStatus(program, "stopped")}>Stop</button> : null}</div></div></section>)}</div>}</>;
 }
 
-function ProgramActivityDialog({ activity, onClose }: {
-  activity: { program: ResearchProgram; frontier: DiscoveryFrontierEntry[] }; onClose: () => void;
+function ProgramActivityDialog({ activity, loading, onPage, onClose }: {
+  activity: { program: ResearchProgram; frontier: DiscoveryFrontierEntry[]; pagination: Pagination; summary: DiscoveryFrontierSummary };
+  loading: boolean;
+  onPage: (offset: number) => void;
+  onClose: () => void;
 }) {
-  return <div className="modal-layer" onMouseDown={(event) => event.target === event.currentTarget && onClose()}><section className="research-dialog modal-open program-activity-dialog" role="dialog" aria-modal="true" aria-label="Continuous scan activity"><div className="modal-head"><div><h2>{activity.program.name}</h2><p>Latest discovered URLs, fetch state, retry attempts, and next scheduled visit.</p></div><button className="icon-button" onClick={onClose} aria-label="Close"><Icon name="close"/></button></div><div className="program-activity-summary"><span><strong>{formatCount(activity.program.frontier_pending)}</strong>pending</span><span><strong>{formatCount(activity.program.frontier_indexed)}</strong>indexed</span><span><strong>{formatCount(activity.frontier.filter((item) => item.status === "failed").length)}</strong>failed</span></div><div className="frontier-list" role="region" aria-label="Discovered URL activity" tabIndex={0}>{activity.frontier.length === 0 ? <div className="empty-state"><strong>No web URLs discovered yet</strong>Structured source scans may still be running; public URLs appear here as they are found.</div> : activity.frontier.map((item) => <article className="frontier-row" key={item.id}><div><a href={item.canonical_url} target="_blank" rel="noreferrer">{item.canonical_url}</a><small>Depth {item.depth} · {item.discovered_from || "seed"} · {item.attempts} attempts</small>{item.error_summary ? <em>{item.error_summary}</em> : null}</div><span><Status value={item.status}/><small>{item.status === "indexed" ? `Fetched ${formatTime(item.last_fetched_at)}` : `Next ${formatTime(item.next_fetch_at)}`}</small></span></article>)}</div></section></div>;
+  const { limit, offset, hasMore } = activity.pagination;
+  const page = Math.floor(offset / limit) + 1;
+  const pageCount = Math.max(1, Math.ceil(activity.summary.total / limit));
+  const first = activity.summary.total === 0 ? 0 : offset + 1;
+  const last = Math.min(offset + activity.frontier.length, activity.summary.total);
+  return <div className="modal-layer" onMouseDown={(event) => event.target === event.currentTarget && !loading && onClose()}><section className="research-dialog modal-open program-activity-dialog" role="dialog" aria-modal="true" aria-label="Continuous scan activity" aria-busy={loading}><div className="modal-head"><div><h2>{activity.program.name}</h2><p>Latest discovered URLs, fetch state, retry attempts, and next scheduled visit.</p></div><button className="icon-button" disabled={loading} onClick={onClose} aria-label="Close"><Icon name="close"/></button></div><div className="program-activity-summary"><span><strong>{formatCount(activity.summary.pending)}</strong>pending</span><span><strong>{formatCount(activity.summary.indexed)}</strong>indexed</span><span><strong>{formatCount(activity.summary.failed)}</strong>failed</span></div><div className="frontier-list">{activity.frontier.length === 0 ? <div className="empty-state"><strong>No web URLs discovered yet</strong>Structured source scans may still be running; public URLs appear here as they are found.</div> : activity.frontier.map((item) => <article className="frontier-row" key={item.id}><div><a href={item.canonical_url} target="_blank" rel="noreferrer">{item.canonical_url}</a><small>Depth {item.depth} · {item.discovered_from || "seed"} · {item.attempts} attempts</small>{item.error_summary ? <em>{item.error_summary}</em> : null}</div><span><Status value={item.status}/><small>{item.status === "indexed" ? `Fetched ${formatTime(item.last_fetched_at)}` : `Next ${formatTime(item.next_fetch_at)}`}</small></span></article>)}</div><nav className="frontier-pagination" aria-label="Discovered URL pages"><span>Showing {formatCount(first)}–{formatCount(last)} of {formatCount(activity.summary.total)} · Page {page} of {pageCount}</span><div className="card-actions"><button className="button compact subtle" disabled={loading || offset === 0} onClick={() => onPage(0)}>First</button><button className="button compact subtle" disabled={loading || offset === 0} onClick={() => onPage(Math.max(0, offset - limit))}>Previous</button><button className="button compact subtle" disabled={loading || !hasMore} onClick={() => onPage(offset + limit)}>Next</button><button className="button compact subtle" disabled={loading || !hasMore} onClick={() => onPage((pageCount - 1) * limit)}>Last</button></div></nav></section></div>;
 }
 
 function ProgramDialog({ busy, onClose, onSubmit }: {
@@ -1645,19 +1807,54 @@ function ProjectDeletionDialog({ project, impact, busy, onClose, onConfirm }: { 
   return <div className="modal-layer" onMouseDown={(event) => event.target === event.currentTarget && !busy && onClose()}><section className="research-dialog modal-open delete-project-dialog" role="dialog" aria-modal="true" aria-label={`Delete ${project.name}`}><div className="modal-head"><div><h2>Permanently delete this project?</h2><p>This removes the project and all of its database records. This action cannot be undone.</p></div><button className="icon-button" disabled={busy} onClick={onClose} aria-label="Close"><Icon name="close"/></button></div><form className="form-body" onSubmit={(event) => { event.preventDefault(); if (confirmed && !busy) onConfirm(confirmation); }}><div className="deletion-impact" aria-label="Deletion impact">{impactItems.map(([label, count]) => <span key={label}><strong>{formatCount(count)}</strong><small>{label}</small></span>)}</div>{impact.external_object_count > 0 ? <div className="deletion-note"><strong>{formatCount(impact.external_object_count)} external objects will be retained.</strong><span>The database references are deleted, but object storage cleanup stays separate so this action cannot silently remove external data.</span></div> : null}<div className="form-row"><label htmlFor="project-delete-confirmation">TYPE <strong>{project.name}</strong> TO CONFIRM</label><input id="project-delete-confirmation" className="form-control" value={confirmation} onChange={(event) => setConfirmation(event.target.value)} autoComplete="off" autoFocus/></div><div className="form-actions"><button type="button" className="button subtle" disabled={busy} onClick={onClose}>Cancel</button><button className="button danger" disabled={!confirmed || busy}>{busy ? "Deleting…" : "Delete permanently"}</button></div></form></section></div>;
 }
 
-function TaskDialog({ sourceTypes, busy, guided = false, onClose, onSubmit }: { sourceTypes: SourceType[]; busy: boolean; guided?: boolean; onClose: () => void; onSubmit: (input: { name: string; sourceTypeKey: string; value: string; scheduleType: string; scheduleExpression: string; runNow: boolean }) => void }) {
+function PublicApiFields({ value, onChange, idPrefix = "api" }: { value: PublicApiFormState; onChange: (value: PublicApiFormState) => void; idPrefix?: string }) {
+  const set = <K extends keyof PublicApiFormState>(key: K, next: PublicApiFormState[K]) => onChange({ ...value, [key]: next });
+  const authEnabled = value.authType !== "none";
+  return <div className="api-source-editor"><section className="api-config-section"><div className="api-config-heading"><strong>Request</strong><span>Where to call and how to construct the request.</span></div><div className="form-row"><label htmlFor={`${idPrefix}-endpoint`}>API ENDPOINT URL</label><input id={`${idPrefix}-endpoint`} className="form-control" type="url" value={value.endpoint} onChange={(event) => set("endpoint", event.target.value)} placeholder="https://api.example.com/v1/records" required/></div><div className="form-split"><div className="form-row"><label htmlFor={`${idPrefix}-protocol`}>PROTOCOL</label><select id={`${idPrefix}-protocol`} className="form-control" value={value.protocol} onChange={(event) => set("protocol", event.target.value as PublicApiFormState["protocol"])}><option value="rest">REST / JSON</option><option value="graphql">GraphQL</option></select></div><div className="form-row"><label htmlFor={`${idPrefix}-method`}>HTTP METHOD</label><select id={`${idPrefix}-method`} className="form-control" value={value.protocol === "graphql" ? "POST" : value.method} disabled={value.protocol === "graphql"} onChange={(event) => set("method", event.target.value as PublicApiFormState["method"])}><option>GET</option><option>POST</option><option>PUT</option><option>PATCH</option></select></div></div><div className="form-split"><JsonTextField id={`${idPrefix}-query-parameters`} label="QUERY PARAMETERS — JSON" value={value.queryParameters} onChange={(next) => set("queryParameters", next)}/><JsonTextField id={`${idPrefix}-headers`} label="PUBLIC HEADERS — JSON" value={value.headers} onChange={(next) => set("headers", next)}/></div>{value.protocol === "graphql" ? <><div className="form-row"><label htmlFor={`${idPrefix}-graphql-query`}>GRAPHQL QUERY OR MUTATION</label><textarea id={`${idPrefix}-graphql-query`} className="form-control code-input" value={value.graphQlQuery} onChange={(event) => set("graphQlQuery", event.target.value)} placeholder="query Records($limit: Int!) { records(limit: $limit) { id title body } }" required/></div><JsonTextField id={`${idPrefix}-variables`} label="GRAPHQL VARIABLES — JSON" value={value.variables} onChange={(next) => set("variables", next)}/></> : value.method !== "GET" ? <JsonTextField id={`${idPrefix}-request-body`} label="REQUEST BODY — JSON" value={value.requestBody} onChange={(next) => set("requestBody", next)}/> : null}</section><details className="api-config-section" open={authEnabled}><summary>Authentication</summary><p>Secrets are never stored in this task. Reference a flat Vault secret whose single key is <strong>value</strong>.</p><div className="form-row"><label htmlFor={`${idPrefix}-auth-type`}>AUTHENTICATION</label><select id={`${idPrefix}-auth-type`} className="form-control" value={value.authType} onChange={(event) => set("authType", event.target.value as PublicApiFormState["authType"])}><option value="none">None</option><option value="bearer">Bearer token</option><option value="api-key">API key</option><option value="basic">Basic username and password</option><option value="oauth2-client-credentials">OAuth 2 client credentials</option></select></div>{authEnabled ? <div className="form-row"><label htmlFor={`${idPrefix}-credential-ref`}>VAULT SECRET PATH</label><input id={`${idPrefix}-credential-ref`} className="form-control" value={value.credentialRef} onChange={(event) => set("credentialRef", event.target.value)} placeholder="secret/research-api-example-token" required/><small>Use a flat path such as secret/research-api-example-token with one key named value.</small></div> : null}{value.authType === "api-key" ? <div className="form-split"><div className="form-row"><label htmlFor={`${idPrefix}-api-key-name`}>HEADER OR PARAMETER NAME</label><input id={`${idPrefix}-api-key-name`} className="form-control" value={value.apiKeyName} onChange={(event) => set("apiKeyName", event.target.value)} required/></div><div className="form-row"><label htmlFor={`${idPrefix}-api-key-location`}>SEND API KEY IN</label><select id={`${idPrefix}-api-key-location`} className="form-control" value={value.apiKeyLocation} onChange={(event) => set("apiKeyLocation", event.target.value as PublicApiFormState["apiKeyLocation"])}><option value="header">Header</option><option value="query">Query parameter</option></select></div></div> : null}{value.authType === "basic" ? <div className="form-row"><label htmlFor={`${idPrefix}-basic-username`}>ACCOUNT USERNAME</label><input id={`${idPrefix}-basic-username`} className="form-control" value={value.basicUsername} onChange={(event) => set("basicUsername", event.target.value)} required/><small>The Vault secret value supplies the password.</small></div> : null}{value.authType === "oauth2-client-credentials" ? <><div className="form-row"><label htmlFor={`${idPrefix}-oauth-token-url`}>TOKEN ENDPOINT URL</label><input id={`${idPrefix}-oauth-token-url`} className="form-control" type="url" value={value.oauthTokenUrl} onChange={(event) => set("oauthTokenUrl", event.target.value)} required/></div><div className="form-split"><TextField id={`${idPrefix}-oauth-client-id`} label="CLIENT ID" value={value.oauthClientId} onChange={(next) => set("oauthClientId", next)}/><TextField id={`${idPrefix}-oauth-scopes`} label="SCOPES — SPACE SEPARATED" value={value.oauthScopes} onChange={(next) => set("oauthScopes", next)}/><TextField id={`${idPrefix}-oauth-audience`} label="AUDIENCE — OPTIONAL" value={value.oauthAudience} onChange={(next) => set("oauthAudience", next)}/></div><small>The Vault secret value supplies the client secret.</small></> : null}</details><details className="api-config-section" open><summary>Response mapping and schema</summary><p>Map each returned record into a research artifact. Paths use dot notation, such as data.items or attributes.title.</p><div className="form-row"><label htmlFor={`${idPrefix}-records-path`}>RECORDS ARRAY PATH</label><input id={`${idPrefix}-records-path`} className="form-control" value={value.recordsPath} onChange={(event) => set("recordsPath", event.target.value)} placeholder="data.items — leave blank when the response itself is an array"/></div><div className="form-split api-mapping-grid"><TextField id={`${idPrefix}-id-path`} label="ID PATH" value={value.idPath} onChange={(next) => set("idPath", next)}/><TextField id={`${idPrefix}-title-path`} label="TITLE PATH" value={value.titlePath} onChange={(next) => set("titlePath", next)}/><TextField id={`${idPrefix}-url-path`} label="URL PATH" value={value.urlPath} onChange={(next) => set("urlPath", next)}/><TextField id={`${idPrefix}-content-path`} label="CONTENT PATH" value={value.contentPath} onChange={(next) => set("contentPath", next)}/><TextField id={`${idPrefix}-published-path`} label="PUBLISHED DATE PATH" value={value.publishedAtPath} onChange={(next) => set("publishedAtPath", next)}/></div><div className="form-row"><label htmlFor={`${idPrefix}-schema`}>OPTIONAL RESPONSE JSON SCHEMA</label><textarea id={`${idPrefix}-schema`} className="form-control code-input" value={value.responseSchema} onChange={(event) => set("responseSchema", event.target.value)} placeholder={'{"type":"object","required":["id","title"]}'}/></div></details><details className="api-config-section"><summary>Pagination and rate limits</summary><div className="form-split"><div className="form-row"><label htmlFor={`${idPrefix}-pagination-type`}>PAGINATION</label><select id={`${idPrefix}-pagination-type`} className="form-control" value={value.paginationType} onChange={(event) => set("paginationType", event.target.value as PublicApiFormState["paginationType"])}><option value="none">None</option><option value="page">Page number</option><option value="offset">Offset</option><option value="cursor">Cursor</option></select></div><TextField id={`${idPrefix}-page-size`} label="PAGE SIZE" value={value.pageSize} onChange={(next) => set("pageSize", next)} type="number"/><TextField id={`${idPrefix}-max-pages`} label="MAX PAGES PER RUN" value={value.maxPages} onChange={(next) => set("maxPages", next)} type="number"/><TextField id={`${idPrefix}-delay`} label="DELAY BETWEEN PAGES — MS" value={value.delayMs} onChange={(next) => set("delayMs", next)} type="number"/></div>{value.paginationType === "page" || value.paginationType === "offset" ? <div className="form-split"><TextField id={`${idPrefix}-page-param`} label={value.paginationType === "page" ? "PAGE PARAMETER" : "OFFSET PARAMETER"} value={value.pageParameter} onChange={(next) => set("pageParameter", next)}/><TextField id={`${idPrefix}-size-param`} label="PAGE SIZE PARAMETER" value={value.pageSizeParameter} onChange={(next) => set("pageSizeParameter", next)}/></div> : value.paginationType === "cursor" ? <div className="form-split"><TextField id={`${idPrefix}-cursor-param`} label="CURSOR PARAMETER" value={value.cursorParameter} onChange={(next) => set("cursorParameter", next)}/><TextField id={`${idPrefix}-next-cursor`} label="NEXT CURSOR RESPONSE PATH" value={value.nextCursorPath} onChange={(next) => set("nextCursorPath", next)}/></div> : null}</details></div>;
+}
+
+function TextField({ id, label, value, onChange, type = "text" }: { id: string; label: string; value: string; onChange: (value: string) => void; type?: string }) {
+  return <div className="form-row"><label htmlFor={id}>{label}</label><input id={id} type={type} className="form-control" value={value} min={type === "number" ? 0 : undefined} onChange={(event) => onChange(event.target.value)}/></div>;
+}
+
+function JsonTextField({ id, label, value, onChange }: { id: string; label: string; value: string; onChange: (value: string) => void }) {
+  return <div className="form-row"><label htmlFor={id}>{label}</label><textarea id={id} className="form-control code-input compact" value={value} onChange={(event) => onChange(event.target.value)}/></div>;
+}
+
+function TaskDialog({ sourceTypes, busy, guided = false, onClose, onSubmit }: { sourceTypes: SourceType[]; busy: boolean; guided?: boolean; onClose: () => void; onSubmit: (input: TaskFormInput) => void }) {
   const [name, setName] = useState(guided ? GUIDED_TASK.name : "");
   const [sourceTypeKey, setSourceTypeKey] = useState(sourceTypes.find((source) => source.source_type_key === "manual-note")?.source_type_key || sourceTypes[0]?.source_type_key || "manual-note");
   const [value, setValue] = useState(guided ? GUIDED_TASK.value : "");
   const [scheduleType, setScheduleType] = useState("manual");
   const [scheduleExpression, setScheduleExpression] = useState("6h");
   const [runNow, setRunNow] = useState(true);
+  const [apiForm, setApiForm] = useState<PublicApiFormState>(defaultPublicApiForm);
+  const [formError, setFormError] = useState("");
   const manual = sourceTypeKey === "manual-note";
   const publicWeb = sourceTypeKey === "public-web";
-  return <div className="modal-layer" onMouseDown={(event) => event.target === event.currentTarget && onClose()}><section className="research-dialog modal-open task-dialog" role="dialog" aria-modal="true" aria-label="Create collection task"><div className="modal-head"><div><h2>Create a collection task</h2><p>Start with a manual note for a deterministic smoke test, search a supported source, or collect public URLs.</p></div><button className="icon-button" onClick={onClose} aria-label="Close"><Icon name="close"/></button></div><form className="form-body" onSubmit={(event) => { event.preventDefault(); if (name.trim() && value.trim()) onSubmit({ name: name.trim(), sourceTypeKey, value: value.trim(), scheduleType, scheduleExpression: scheduleExpression.trim(), runNow }); }}>{guided ? <GuidedFormHint>This known sample contains pain, a workaround, requested features, and willingness to pay. Keep Run immediately selected so you can watch it become evidence.</GuidedFormHint> : null}<div className="form-row"><label htmlFor="task-name">TASK NAME</label><input id="task-name" className="form-control" value={name} onChange={(event) => setName(event.target.value)} placeholder="Product pain research" required autoFocus/></div><div className="form-row"><label htmlFor="task-source">SOURCE TYPE</label><select id="task-source" className="form-control" value={sourceTypeKey} onChange={(event) => setSourceTypeKey(event.target.value)}>{sourceTypes.map((source) => <option value={source.source_type_key} key={source.source_type_key}>{source.name} · {source.source_type_key}</option>)}</select></div><div className="form-row"><label htmlFor="task-input">{manual ? "RESEARCH NOTE" : publicWeb ? "PUBLIC URLS — ONE PER LINE" : "SEARCH QUERY"}</label><textarea id="task-input" className="form-control task-input" value={value} onChange={(event) => setValue(event.target.value)} placeholder={manual ? "Paste real user feedback. Include phrases such as ‘broken’, ‘wish’, ‘would like’, ‘love’, or ‘workaround’ to exercise classification." : publicWeb ? "https://example.com/public-source" : "small business compliance tracking"} required/></div><div className="form-split"><div className="form-row"><label htmlFor="task-schedule">SCHEDULE</label><select id="task-schedule" className="form-control" value={scheduleType} onChange={(event) => setScheduleType(event.target.value)}><option value="manual">Manual</option><option value="interval">Interval</option><option value="cron">Cron</option></select></div>{scheduleType !== "manual" ? <div className="form-row"><label htmlFor="task-expression">{scheduleType === "interval" ? "INTERVAL" : "CRON EXPRESSION"}</label><input id="task-expression" className="form-control" value={scheduleExpression} onChange={(event) => setScheduleExpression(event.target.value)} placeholder={scheduleType === "interval" ? "6h" : "0 8 * * *"} required/></div> : null}</div><label className="checkbox-row"><input type="checkbox" checked={runNow} onChange={(event) => setRunNow(event.target.checked)}/><span>Run this task immediately after creation</span></label><div className="form-actions"><button type="button" className="button subtle" onClick={onClose}>Cancel</button><button className="button primary" disabled={busy}><Icon name="plus"/>{busy ? "Creating…" : "Create task"}</button></div></form></section></div>;
+  const publicApi = sourceTypeKey === "public-api";
+  const submit = (event: FormEvent) => {
+    event.preventDefault(); setFormError("");
+    try {
+      if (!name.trim()) return;
+      if (publicApi) {
+        const api = publicApiPayload(apiForm);
+        onSubmit({ name: name.trim(), sourceTypeKey, value: apiForm.endpoint.trim(), scheduleType, scheduleExpression: scheduleExpression.trim(), runNow, ...api });
+        return;
+      }
+      if (!value.trim()) return;
+      const urls = value.split(/\r?\n/).map((item) => item.trim()).filter(Boolean);
+      onSubmit({
+        name: name.trim(), sourceTypeKey, value: value.trim(), scheduleType, scheduleExpression: scheduleExpression.trim(), runNow,
+        credentialRef: null, configuration: publicWeb ? { url: urls[0] } : {}, queryText: publicWeb ? urls[0]! : value.trim(),
+        queryDefinition: manual ? { title: name.trim(), content: value.trim() } : publicWeb ? { title: name.trim(), urls } : { title: name.trim(), query: value.trim() },
+      });
+    } catch (caught) { setFormError(messageOf(caught)); }
+  };
+  return <div className="modal-layer" onMouseDown={(event) => event.target === event.currentTarget && onClose()}><section className="research-dialog modal-open task-dialog" role="dialog" aria-modal="true" aria-label="Create collection task"><div className="modal-head"><div><h2>Create a collection task</h2><p>Configure a note, website, supported search source, feed, or flexible REST/GraphQL API.</p></div><button className="icon-button" onClick={onClose} aria-label="Close"><Icon name="close"/></button></div><form className="form-body" onSubmit={submit}>{guided ? <GuidedFormHint>This known sample contains pain, a workaround, requested features, and willingness to pay. Keep Run immediately selected so you can watch it become evidence.</GuidedFormHint> : null}<div className="form-row"><label htmlFor="task-name">TASK NAME</label><input id="task-name" className="form-control" value={name} onChange={(event) => setName(event.target.value)} placeholder="Product pain research" required autoFocus/></div><div className="form-row"><label htmlFor="task-source">SOURCE TYPE</label><select id="task-source" className="form-control" value={sourceTypeKey} onChange={(event) => { setSourceTypeKey(event.target.value); setFormError(""); }}>{sourceTypes.map((source) => <option value={source.source_type_key} key={source.source_type_key}>{source.name} · {source.source_type_key}</option>)}</select></div>{publicApi ? <PublicApiFields value={apiForm} onChange={setApiForm}/> : <div className="form-row"><label htmlFor="task-input">{manual ? "RESEARCH NOTE" : publicWeb ? "PUBLIC URLS — ONE PER LINE" : "SEARCH QUERY"}</label><textarea id="task-input" className="form-control task-input" value={value} onChange={(event) => setValue(event.target.value)} placeholder={manual ? "Paste real user feedback. Include phrases such as ‘broken’, ‘wish’, ‘would like’, ‘love’, or ‘workaround’ to exercise classification." : publicWeb ? "https://example.com/public-source" : "small business compliance tracking"} required/></div>}{formError ? <div className="inline-error" role="alert">{formError}</div> : null}<div className="form-split"><div className="form-row"><label htmlFor="task-schedule">SCHEDULE</label><select id="task-schedule" className="form-control" value={scheduleType} onChange={(event) => setScheduleType(event.target.value)}><option value="manual">Manual</option><option value="interval">Interval</option><option value="cron">Cron</option></select></div>{scheduleType !== "manual" ? <div className="form-row"><label htmlFor="task-expression">{scheduleType === "interval" ? "INTERVAL" : "CRON EXPRESSION"}</label><input id="task-expression" className="form-control" value={scheduleExpression} onChange={(event) => setScheduleExpression(event.target.value)} placeholder={scheduleType === "interval" ? "6h" : "0 8 * * *"} required/></div> : null}</div><label className="checkbox-row"><input type="checkbox" checked={runNow} onChange={(event) => setRunNow(event.target.checked)}/><span>Run this task immediately after creation</span></label><div className="form-actions"><button type="button" className="button subtle" onClick={onClose}>Cancel</button><button className="button primary" disabled={busy}><Icon name="plus"/>{busy ? "Creating…" : "Create task"}</button></div></form></section></div>;
 }
 
-function TaskEditorDialog({ task, busy, onClose, onSubmit }: { task: ResearchTask; busy: boolean; onClose: () => void; onSubmit: (input: { name: string; value: string; status: string; scheduleType: string; scheduleExpression: string }) => void }) {
+function TaskEditorDialog({ task, busy, onClose, onSubmit }: { task: ResearchTask; busy: boolean; onClose: () => void; onSubmit: (input: TaskFormInput & { status: string }) => void }) {
   const definition = task.query_definition && typeof task.query_definition === "object" && !Array.isArray(task.query_definition) ? task.query_definition as Record<string, unknown> : {};
   const definitionUrls = Array.isArray(definition.urls) ? definition.urls.filter((value): value is string => typeof value === "string") : [];
   const [name, setName] = useState(task.name);
@@ -1665,9 +1862,31 @@ function TaskEditorDialog({ task, busy, onClose, onSubmit }: { task: ResearchTas
   const [status, setStatus] = useState(task.status);
   const [scheduleType, setScheduleType] = useState(task.schedule_type);
   const [scheduleExpression, setScheduleExpression] = useState(task.schedule_expression ?? "6h");
+  const [apiForm, setApiForm] = useState<PublicApiFormState>(() => publicApiFormFromTask(task));
+  const [formError, setFormError] = useState("");
   const manual = task.source_type_key === "manual-note";
   const publicWeb = task.source_type_key === "public-web";
-  return <div className="modal-layer" onMouseDown={(event) => event.target === event.currentTarget && !busy && onClose()}><section className="research-dialog modal-open task-dialog" role="dialog" aria-modal="true" aria-label={`Edit ${task.name}`}><div className="modal-head"><div><h2>Edit collection task</h2><p>The source type stays fixed so historical evidence keeps the same provenance.</p></div><button className="icon-button" disabled={busy} onClick={onClose} aria-label="Close"><Icon name="close"/></button></div><form className="form-body" onSubmit={(event) => { event.preventDefault(); if (name.trim() && value.trim()) onSubmit({ name: name.trim(), value: value.trim(), status, scheduleType, scheduleExpression: scheduleExpression.trim() }); }}><div className="form-split"><div className="form-row"><label htmlFor="task-edit-name">TASK NAME</label><input id="task-edit-name" className="form-control" value={name} onChange={(event) => setName(event.target.value)} required autoFocus/></div><div className="form-row"><label htmlFor="task-edit-status">STATUS</label><select id="task-edit-status" className="form-control" value={status} onChange={(event) => setStatus(event.target.value)}><option value="active">Active</option><option value="paused">Paused</option><option value="draft">Draft</option><option value="archived">Archived</option></select></div></div><div className="form-row"><label htmlFor="task-edit-input">{manual ? "RESEARCH NOTE" : publicWeb ? "PUBLIC URLS — ONE PER LINE" : "SEARCH QUERY"}</label><textarea id="task-edit-input" className="form-control task-input" value={value} onChange={(event) => setValue(event.target.value)} required/></div><div className="form-split"><div className="form-row"><label htmlFor="task-edit-schedule">SCHEDULE</label><select id="task-edit-schedule" className="form-control" value={scheduleType} onChange={(event) => setScheduleType(event.target.value)}><option value="manual">Manual</option><option value="interval">Interval</option><option value="cron">Cron</option></select></div>{scheduleType !== "manual" ? <div className="form-row"><label htmlFor="task-edit-expression">{scheduleType === "interval" ? "INTERVAL" : "CRON EXPRESSION"}</label><input id="task-edit-expression" className="form-control" value={scheduleExpression} onChange={(event) => setScheduleExpression(event.target.value)} placeholder={scheduleType === "interval" ? "6h" : "0 8 * * *"} required/></div> : null}</div><div className="form-actions"><button type="button" className="button subtle" disabled={busy} onClick={onClose}>Cancel</button><button className="button primary" disabled={busy || !name.trim() || !value.trim()}>{busy ? "Saving…" : "Save changes"}</button></div></form></section></div>;
+  const publicApi = task.source_type_key === "public-api";
+  const submit = (event: FormEvent) => {
+    event.preventDefault(); setFormError("");
+    try {
+      if (!name.trim()) return;
+      if (publicApi) {
+        const api = publicApiPayload(apiForm);
+        onSubmit({ name: name.trim(), sourceTypeKey: task.source_type_key, value: apiForm.endpoint.trim(), status, scheduleType, scheduleExpression: scheduleExpression.trim(), runNow: false, ...api });
+        return;
+      }
+      if (!value.trim()) return;
+      const urls = value.split(/\r?\n/).map((item) => item.trim()).filter(Boolean);
+      onSubmit({
+        name: name.trim(), sourceTypeKey: task.source_type_key, value: value.trim(), status, scheduleType,
+        scheduleExpression: scheduleExpression.trim(), runNow: false, credentialRef: null,
+        configuration: publicWeb ? { url: urls[0] } : {}, queryText: publicWeb ? urls[0]! : value.trim(),
+        queryDefinition: manual ? { title: name.trim(), content: value.trim() } : publicWeb ? { title: name.trim(), urls } : { title: name.trim(), query: value.trim() },
+      });
+    } catch (caught) { setFormError(messageOf(caught)); }
+  };
+  return <div className="modal-layer" onMouseDown={(event) => event.target === event.currentTarget && !busy && onClose()}><section className="research-dialog modal-open task-dialog" role="dialog" aria-modal="true" aria-label={`Edit ${task.name}`}><div className="modal-head"><div><h2>Edit collection task</h2><p>The source type stays fixed so historical evidence keeps the same provenance.</p></div><button className="icon-button" disabled={busy} onClick={onClose} aria-label="Close"><Icon name="close"/></button></div><form className="form-body" onSubmit={submit}><div className="form-split"><div className="form-row"><label htmlFor="task-edit-name">TASK NAME</label><input id="task-edit-name" className="form-control" value={name} onChange={(event) => setName(event.target.value)} required autoFocus/></div><div className="form-row"><label htmlFor="task-edit-status">STATUS</label><select id="task-edit-status" className="form-control" value={status} onChange={(event) => setStatus(event.target.value)}><option value="active">Active</option><option value="paused">Paused</option><option value="draft">Draft</option><option value="archived">Archived</option></select></div></div>{publicApi ? <PublicApiFields value={apiForm} onChange={setApiForm} idPrefix="api-edit"/> : <div className="form-row"><label htmlFor="task-edit-input">{manual ? "RESEARCH NOTE" : publicWeb ? "PUBLIC URLS — ONE PER LINE" : "SEARCH QUERY"}</label><textarea id="task-edit-input" className="form-control task-input" value={value} onChange={(event) => setValue(event.target.value)} required/></div>}{formError ? <div className="inline-error" role="alert">{formError}</div> : null}<div className="form-split"><div className="form-row"><label htmlFor="task-edit-schedule">SCHEDULE</label><select id="task-edit-schedule" className="form-control" value={scheduleType} onChange={(event) => setScheduleType(event.target.value)}><option value="manual">Manual</option><option value="interval">Interval</option><option value="cron">Cron</option></select></div>{scheduleType !== "manual" ? <div className="form-row"><label htmlFor="task-edit-expression">{scheduleType === "interval" ? "INTERVAL" : "CRON EXPRESSION"}</label><input id="task-edit-expression" className="form-control" value={scheduleExpression} onChange={(event) => setScheduleExpression(event.target.value)} placeholder={scheduleType === "interval" ? "6h" : "0 8 * * *"} required/></div> : null}</div><div className="form-actions"><button type="button" className="button subtle" disabled={busy} onClick={onClose}>Cancel</button><button className="button primary" disabled={busy || !name.trim() || (!publicApi && !value.trim())}>{busy ? "Saving…" : "Save changes"}</button></div></form></section></div>;
 }
 
 function TaskDeletionDialog({ task, busy, onClose, onConfirm }: { task: ResearchTask; busy: boolean; onClose: () => void; onConfirm: (confirmation: string) => void }) {

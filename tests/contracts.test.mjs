@@ -129,9 +129,10 @@ test("the research guide is detailed, resumable, and stored by the shell", async
   assert.match(styles, /\.walkthrough-dialog\.research-dialog\.modal-open/);
   assert.match(styles, /height:\s*100dvh/);
   assert.match(styles, /opportunity-score\s*\{[^}]*flex:\s*0 0 64px/);
-  assert.match(styles, /program-activity-dialog\.research-dialog\.modal-open\s*\{[^}]*display:\s*flex/);
-  assert.match(styles, /frontier-list\s*\{[^}]*min-height:\s*0[^}]*overflow-y:\s*auto/);
-  assert.match(liveAppSource, /aria-label="Discovered URL activity" tabIndex=\{0\}/);
+  assert.match(styles, /frontier-pagination\s*\{/);
+  assert.doesNotMatch(styles, /frontier-list\s*\{[^}]*overflow-y:\s*auto/);
+  assert.match(liveAppSource, /Showing \{formatCount\(first\)\}/);
+  assert.match(liveAppSource, /onPage\(offset \+ limit\)/);
 });
 
 test("research preferences persist guide visibility and readable font sizes", async () => {
@@ -190,4 +191,15 @@ test("collection tasks can be edited and safely deleted without removing artifac
   assert.match(liveAppSource, /SEARCH QUERY/);
   assert.match(previewSource, /deleteTask:/);
   assert.match(styles, /\.task-actions\s*\{/);
+});
+
+test("public API tasks expose flexible requests, mapping, pagination, and Vault-backed authentication", async () => {
+  const liveAppSource = await readFile("src/live-research-app.tsx", "utf8");
+  assert.match(liveAppSource, /REST \/ JSON/);
+  assert.match(liveAppSource, /GraphQL/);
+  assert.match(liveAppSource, /RESPONSE JSON SCHEMA/);
+  assert.match(liveAppSource, /Page number/);
+  assert.match(liveAppSource, /OAuth 2 client credentials/);
+  assert.match(liveAppSource, /secret\/research-api-/);
+  assert.match(liveAppSource, /sensitive\. Store its value in Vault/);
 });

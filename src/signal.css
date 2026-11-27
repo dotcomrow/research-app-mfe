@@ -555,9 +555,23 @@ textarea.form-control { height: 76px; padding-top: 10px; resize: vertical; }
 @keyframes answer-loading-spin { to { transform: rotate(360deg); } }
 .answer-body { padding: 18px; }
 .answer-text { margin: 0 0 20px; white-space: pre-wrap; color: var(--ink); font-size: 11px; line-height: 1.75; }
-.task-dialog { width: min(620px, calc(100vw - 32px)); }
+.task-dialog { width: min(820px, calc(100vw - 32px)); }
 .delete-task-dialog { width: min(560px, calc(100vw - 32px)); }
 .task-input { min-height: 140px !important; }
+.api-source-editor { display: grid; gap: 12px; }
+.api-config-section { margin: 0; padding: 15px; border: 1px solid var(--line); border-radius: 13px; background: var(--surface-muted); }
+.api-config-heading { display: flex; justify-content: space-between; gap: 12px; align-items: baseline; margin-bottom: 12px; }
+.api-config-heading strong, .api-config-section summary { color: var(--ink); font-size: 11px; font-weight: 800; }
+.api-config-heading span, .api-config-section > p { color: var(--muted); font-size: 8.5px; line-height: 1.5; }
+.api-config-section summary { cursor: pointer; }
+.api-config-section > p { margin: 8px 0 12px; }
+.api-config-section[open] summary { margin-bottom: 10px; }
+.api-config-section .form-row { margin-bottom: 10px; }
+.api-config-section .form-row:last-child { margin-bottom: 0; }
+.api-config-section .form-row small { display: block; margin-top: 5px; color: var(--muted); font-size: 8px; line-height: 1.45; }
+.code-input { min-height: 98px !important; resize: vertical; font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace !important; font-size: 9px !important; line-height: 1.5; }
+.code-input.compact { min-height: 76px !important; }
+.api-mapping-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 .form-split { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
 .checkbox-row { display: flex; gap: 9px; align-items: center; margin: 3px 0 14px; color: var(--muted); font-size: 9px; }
 .checkbox-row input { accent-color: var(--brand); }
@@ -581,18 +595,17 @@ textarea.form-control { height: 76px; padding-top: 10px; resize: vertical; }
 .program-metrics span { padding: 10px; border: 1px solid var(--line); border-radius: 10px; background: var(--surface-muted); color: var(--muted); font-size: 8px; text-align: center; }
 .program-metrics strong { display: block; margin-bottom: 3px; color: var(--ink); font-size: 15px; }
 .program-dialog { width: min(680px, calc(100vw - 32px)); }
-.program-activity-dialog.research-dialog.modal-open { display: flex; flex-direction: column; width: min(900px, calc(100vw - 32px)); height: min(780px, calc(100vh - 32px)); height: min(780px, calc(100dvh - 32px)); max-height: none; overflow: hidden; }
-.program-activity-dialog .modal-head, .program-activity-summary { flex: 0 0 auto; }
+.program-activity-dialog.research-dialog.modal-open { width: min(900px, calc(100vw - 32px)); max-height: calc(100dvh - 32px); overflow: hidden; }
 .program-activity-summary { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; padding: 0 20px 16px; }
 .program-activity-summary span { padding: 12px; border: 1px solid var(--line); border-radius: 10px; color: var(--muted); text-align: center; font-size: 9px; }
 .program-activity-summary strong { display: block; color: var(--ink); font-size: 18px; }
-.frontier-list { flex: 1 1 auto; min-height: 0; overflow-x: hidden; overflow-y: auto; overscroll-behavior: contain; scrollbar-gutter: stable; padding: 0 20px 20px; }
-.frontier-list:focus-visible { outline: 3px solid rgba(37,99,235,.28); outline-offset: -3px; }
+.frontier-list { padding: 0 20px; }
 .frontier-row { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 18px; align-items: center; padding: 12px 0; border-top: 1px solid var(--line); }
 .frontier-row a { display: block; overflow: hidden; color: var(--ink); font-size: 11px; font-weight: 700; text-overflow: ellipsis; white-space: nowrap; }
 .frontier-row small, .frontier-row em { display: block; margin-top: 4px; color: var(--muted); font-size: 9px; font-style: normal; }
 .frontier-row em { color: var(--danger); }
 .frontier-row > span { text-align: right; }
+.frontier-pagination { display: flex; justify-content: space-between; gap: 12px; align-items: center; padding: 14px 20px 18px; border-top: 1px solid var(--line); color: var(--muted); font-size: 9px; }
 .source-choices { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; margin: 0 0 14px; padding: 12px; border: 1px solid var(--line); border-radius: 11px; }
 .source-choices legend { padding: 0 5px; color: var(--muted); font-size: 8px; font-weight: 800; }
 .source-choices .checkbox-row { margin: 0; }
@@ -721,11 +734,13 @@ textarea.form-control { height: 76px; padding-top: 10px; resize: vertical; }
   .panel-head > div:first-child { min-width: 0; }
   .opportunity-detail-card > .card-meta { align-items: stretch; flex-direction: column; }
   .opportunity-detail-card > .card-meta .button { width: 100%; }
-  .program-activity-dialog.research-dialog.modal-open { width: calc(100vw - 16px); height: calc(100dvh - 16px); }
+  .program-activity-dialog.research-dialog.modal-open { width: calc(100vw - 16px); max-height: calc(100dvh - 16px); }
   .program-activity-summary { gap: 6px; padding: 0 12px 12px; }
-  .frontier-list { padding: 0 12px 12px; }
+  .frontier-list { padding: 0 12px; }
   .frontier-row { grid-template-columns: minmax(0, 1fr); gap: 8px; }
   .frontier-row > span { display: flex; flex-wrap: wrap; gap: 4px 10px; align-items: center; text-align: left; }
+  .frontier-pagination { align-items: stretch; flex-direction: column; padding: 12px; }
+  .frontier-pagination .card-actions { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); width: 100%; }
   .run-row > span:first-child { min-width: 0; overflow-wrap: anywhere; }
   .research-loading.compact { top: 78px; width: 100%; }
   .walkthrough-layer { padding: 0; }
@@ -752,6 +767,11 @@ textarea.form-control { height: 76px; padding-top: 10px; resize: vertical; }
   .preference-switch { min-width: 112px; }
   .font-size-preference p { min-height: 0; }
   .button.compact { min-height: 40px; height: 40px; padding-right: 14px; padding-left: 14px; }
+  .task-dialog.research-dialog.modal-open { width: calc(100vw - 12px); max-height: calc(100dvh - 12px); border-radius: 14px; }
+  .task-dialog .modal-head, .task-dialog .form-body { padding-right: 14px; padding-left: 14px; }
+  .api-config-section { padding: 12px; }
+  .api-config-heading { align-items: flex-start; flex-direction: column; gap: 4px; }
+  .api-mapping-grid { grid-template-columns: 1fr; }
 }
 
 @media (max-width: 420px) {
