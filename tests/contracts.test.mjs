@@ -141,6 +141,7 @@ test("research preferences persist guide visibility and readable font sizes", as
   ]);
   assert.match(moduleSource, /runtime\.services\.storage\.get<string>\("research:preferences"\)/);
   assert.match(moduleSource, /runtime\.services\.storage\.set\("research:preferences"/);
+  assert.match(moduleSource, /Unable to save Research preferences/);
   assert.match(navigationSource, /"settings"/);
   assert.match(preferencesSource, /USER_PREFERENCES_OPEN_EVENT\s*=\s*"suncoast:user-preferences:open"/);
   assert.match(preferencesSource, /guidedSetupEnabled:\s*boolean/);

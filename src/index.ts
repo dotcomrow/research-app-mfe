@@ -126,10 +126,12 @@ function optionsFor(runtime: ShellRuntimeV1, props: JsonObject): ResearchAppOpti
       },
       async readPreferences() {
         const result = await runtime.services.storage.get<string>("research:preferences");
-        return result.ok ? parseResearchPreferences(result.value?.value) : null;
+        if (!result.ok) throw new Error(`Unable to read Research preferences: ${result.error.message}`);
+        return parseResearchPreferences(result.value?.value);
       },
       async writePreferences(value) {
-        await runtime.services.storage.set("research:preferences", JSON.stringify(value), { sensitivity: "private" });
+        const result = await runtime.services.storage.set("research:preferences", JSON.stringify(value), { sensitivity: "private" });
+        if (!result.ok) throw new Error(`Unable to save Research preferences: ${result.error.message}`);
       },
     } : undefined,
     onNotify: hasCapability(runtime, "toasts")

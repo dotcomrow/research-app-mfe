@@ -307,8 +307,12 @@ export function LiveResearchApp({
   };
 
   const saveResearchPreferences = (next: ResearchPreferences) => {
+    const previous = researchPreferences;
     setResearchPreferences(next);
-    void selectionStore?.writePreferences?.(next).catch(() => undefined);
+    void selectionStore?.writePreferences?.(next).catch((caught) => {
+      setResearchPreferences((current) => current === next ? previous : current);
+      setError(messageOf(caught));
+    });
   };
 
   const advanceGuidedSetup = (stage: GuidedSetupStage, values: Partial<GuidedSetupProgress> = {}) => {
