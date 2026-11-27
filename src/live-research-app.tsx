@@ -1062,6 +1062,18 @@ export function LiveResearchApp({
       try {
         const guidedTask = guidedSetup.active && guidedSetup.stage === "task" && guidedSetup.projectId === selectedProject.id;
         if (guidedTask && (input.sourceTypeKey !== "manual-note" || input.value !== GUIDED_TASK.value || !input.runNow)) throw new Error("The guided task must use the supplied manual note and Run immediately so its expected evidence can be verified.");
+        if (guidedTask) {
+          const existing = (await api.listTasks(workspaceId, selectedProject.id)).find((task) => task.name === input.name && task.source_type_key === "manual-note" && task.query_text === input.value && task.schedule_type === "manual");
+          if (existing) {
+            setTaskDialog(false);
+            if (!existing.latest_run_status || ["failed", "cancelled"].includes(existing.latest_run_status)) await api.runTask(workspaceId, selectedProject.id, existing.task_id);
+            advanceGuidedSetup("evidence", { taskId: existing.task_id });
+            changeView("sources");
+            await refreshProject();
+            notify("Existing guided task verified and resumed");
+            return;
+          }
+        }
         const suffix = Date.now().toString(36).slice(-6);
         const urls = input.value.split(/\r?\n/).map((value) => value.trim()).filter(Boolean);
         const manual = input.sourceTypeKey === "manual-note";
@@ -1077,7 +1089,7 @@ export function LiveResearchApp({
           scheduleExpression: input.scheduleType === "manual" ? undefined : input.scheduleExpression,
           scheduleTimezone: Intl.DateTimeFormat().resolvedOptions().timeZone || "UTC",
         } as JsonObject);
-        if (!created.collectionSpec.id || created.collectionSpec.name !== input.name || created.connection.source_type_key !== input.sourceTypeKey || created.query.name !== input.name) throw new Error("The collection task was returned with incomplete or unexpected source, query, or schedule data.");
+        if (!created.collectionSpec.id || !created.connection.id || !created.query.id || created.collectionSpec.name !== input.name || created.collectionSpec.schedule_type !== input.scheduleType || created.connection.name !== input.name || created.connection.source_type_key !== input.sourceTypeKey || created.connection.status !== "configured" || created.query.name !== `${input.name} query`) throw new Error("The collection task was returned with incomplete or unexpected source, query, or schedule data.");
         setTaskDialog(false);
         await refreshProject();
         if (input.runNow) await api.runTask(workspaceId, selectedProject.id, created.collectionSpec.id);
