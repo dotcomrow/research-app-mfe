@@ -11,6 +11,7 @@ import { isResearchView } from "./research-navigation";
 import type { ResearchView } from "./signal-app";
 import type { ResearchWalkthroughProgress } from "./research-walkthrough";
 import { GUIDED_SETUP_VERSION, type GuidedSetupProgress, type GuidedSetupStage } from "./guided-research-setup";
+import { parseResearchPreferences } from "./research-preferences";
 
 function hasCapability(runtime: ShellRuntimeV1, name: string): boolean {
   return runtime.capabilities.some((capability) => capability.name === name && capability.available !== false);
@@ -122,6 +123,13 @@ function optionsFor(runtime: ShellRuntimeV1, props: JsonObject): ResearchAppOpti
       },
       async writeGuidedSetupProgress(value) {
         await runtime.services.storage.set("research:guided-setup-progress", JSON.stringify(value), { sensitivity: "private" });
+      },
+      async readPreferences() {
+        const result = await runtime.services.storage.get<string>("research:preferences");
+        return result.ok ? parseResearchPreferences(result.value?.value) : null;
+      },
+      async writePreferences(value) {
+        await runtime.services.storage.set("research:preferences", JSON.stringify(value), { sensitivity: "private" });
       },
     } : undefined,
     onNotify: hasCapability(runtime, "toasts")

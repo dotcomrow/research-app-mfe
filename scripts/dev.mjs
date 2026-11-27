@@ -13,7 +13,7 @@ const served = await previewContext.serve({ servedir: ".", host: "0.0.0.0", port
 console.log("");
 console.log("[research-app-mfe] local preview running");
 console.log(`  URL: http://localhost:${served.port}/preview/`);
-console.log("  Add ?view=projects, opportunities, signals, sources, or reports to open a specific view.");
+console.log("  Add ?view=projects, opportunities, signals, sources, reports, or settings to open a specific view.");
 console.log("");
 
 const shutdown = async () => {

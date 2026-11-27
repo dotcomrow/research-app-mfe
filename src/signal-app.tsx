@@ -5,7 +5,7 @@ import type { FormEvent, ReactNode } from "react";
 import { ModalLayer } from "./modal-layer";
 import type { ResearchNavigationStore } from "./research-navigation";
 
-export type ResearchView = "overview" | "opportunities" | "signals" | "projects" | "sources" | "programs" | "investigations" | "reports" | "preferences";
+export type ResearchView = "overview" | "opportunities" | "signals" | "projects" | "sources" | "programs" | "investigations" | "reports" | "preferences" | "settings";
 type View = ResearchView;
 export type IconName = "overview" | "spark" | "pulse" | "folder" | "network" | "report" | "close" | "menu" | "search" | "plus" | "more" | "arrow" | "watch" | "check" | "feature" | "pain" | "strength" | "download" | "external";
 export type ThemeMode = "auto" | "light" | "dark";
@@ -226,7 +226,7 @@ export function SignalApp({
         </div>
         <nav className="nav-stack" aria-label="Primary navigation">
           {([
-            ["overview", "Overview", "overview"], ["opportunities", "Opportunities", "spark"], ["signals", "Signal monitor", "pulse"], ["projects", "Research projects", "folder"], ["sources", "Sources", "network"], ["programs", "Continuous scanning", "pulse"], ["investigations", "Investigations", "search"], ["reports", "Reports", "report"],
+            ["overview", "Overview", "overview"], ["opportunities", "Opportunities", "spark"], ["signals", "Signal monitor", "pulse"], ["projects", "Research projects", "folder"], ["sources", "Sources", "network"], ["programs", "Continuous scanning", "pulse"], ["investigations", "Investigations", "search"], ["reports", "Reports", "report"], ["settings", "Preferences", "feature"],
           ] as [View, string, IconName][]).map(([key, label, icon]) => <button className={`nav-item ${view === key ? "active" : ""}`} onClick={() => changeView(key)} key={key}><Icon name={icon}/><span>{label}</span>{key === "opportunities" ? <b>24</b> : key === "signals" ? <i>7</i> : null}</button>)}
         </nav>
         <div className="sidebar-actions" aria-label="Research actions">
@@ -253,6 +253,7 @@ export function SignalApp({
           {view === "programs" && <ProjectsView onNew={() => setResearchOpen(true)} />}
           {view === "investigations" && <ProjectsView onNew={() => setResearchOpen(true)} />}
           {view === "reports" && <ReportsView onDownload={(title) => notify(`${title} prepared for download`)} />}
+          {view === "settings" && <PreferencesPreview/>}
         </section>
       </main>
     </div>
@@ -264,7 +265,11 @@ export function SignalApp({
   </div>;
 }
 
-const viewLabels: Record<View, string> = { overview: "Overview", opportunities: "Opportunities", signals: "Signal monitor", projects: "Research projects", sources: "Sources", programs: "Continuous scanning", investigations: "Investigations", reports: "Reports", preferences: "Rules & tuning" };
+const viewLabels: Record<View, string> = { overview: "Overview", opportunities: "Opportunities", signals: "Signal monitor", projects: "Research projects", sources: "Sources", programs: "Continuous scanning", investigations: "Investigations", reports: "Reports", preferences: "Rules & tuning", settings: "Preferences" };
+
+function PreferencesPreview() {
+  return <><PageHead kicker="Personal settings" title="Make Signal comfortable to use." description="Preference persistence is available when the application is connected to the Suncoast shell."/><section className="panel preferences-preview"><div className="panel-head"><div><h2>Application preferences</h2><p>Connect the live Research application to save guided-setup and font-size choices.</p></div></div></section></>;
+}
 
 function Overview({ userName, onOpen, onViewAll }: { userName: string; onOpen: (item: Opportunity) => void; onViewAll: () => void }) {
   const firstName = userName.split(/\s+/).filter(Boolean)[0] || "researcher";

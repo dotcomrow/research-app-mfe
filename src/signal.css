@@ -601,6 +601,46 @@ textarea.form-control { height: 76px; padding-top: 10px; resize: vertical; }
 .guided-form-hint span { font-size: 10px; line-height: 1.55; }
 .guided-setup-dialog .walkthrough-check span strong { display: block; margin-bottom: 4px; color: var(--green); }
 .guided-hide { flex: 0 0 auto !important; }
+.preferences-layout { display: grid; gap: 16px; max-width: 980px; }
+.preference-section { padding: 22px; }
+.preference-section > h2, .preference-row h2 { margin: 5px 0 6px; font-size: 18px; }
+.preference-section > p, .preference-row p, .preference-intro { margin: 0; color: var(--muted); font-size: 11px; line-height: 1.65; }
+.preference-row { display: flex; gap: 24px; align-items: center; justify-content: space-between; }
+.preference-row > div { min-width: 0; }
+.preference-switch { flex: 0 0 auto; display: inline-flex; gap: 8px; align-items: center; min-width: 98px; height: 38px; justify-content: center; border: 1px solid var(--line-strong); border-radius: 99px; background: var(--surface-muted); color: var(--muted); font-size: 10px; font-weight: 800; cursor: pointer; }
+.preference-switch span { width: 15px; height: 15px; border: 2px solid currentColor; border-radius: 50%; background: transparent; }
+.preference-switch.on { border-color: rgba(16,163,116,.42); background: var(--green-soft); color: var(--green); }
+.preference-switch.on span { border-color: var(--green); background: var(--green); box-shadow: inset 0 0 0 3px var(--surface-strong); }
+.preference-note { display: flex; gap: 10px; align-items: flex-start; margin: 18px 0 14px; padding: 13px 14px; border: 1px solid var(--line); border-radius: 12px; background: var(--surface-muted); color: var(--muted); font-size: 10px; line-height: 1.55; }
+.preference-note svg { flex: 0 0 auto; width: 18px; color: var(--brand); }
+.font-preference-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; margin-top: 18px; }
+.font-size-preference { min-width: 0; margin: 0; padding: 16px; border: 1px solid var(--line); border-radius: 13px; background: var(--surface-muted); }
+.font-size-preference legend { padding: 0 5px; color: var(--ink); font-size: 11px; font-weight: 800; }
+.font-size-preference p { min-height: 42px; margin: 0 0 13px; color: var(--muted); font-size: 9.5px; line-height: 1.5; }
+.preference-options { display: grid; gap: 6px; }
+.preference-options button { min-height: 34px; border: 1px solid var(--line); border-radius: 9px; background: var(--surface-strong); color: var(--muted); font-size: 10px; font-weight: 750; cursor: pointer; }
+.preference-options button.selected { border-color: var(--brand); background: var(--brand-soft); color: var(--brand); box-shadow: 0 0 0 2px rgba(37,99,235,.1); }
+.preference-sample { margin-top: 16px; padding: 16px; border: 1px dashed var(--line-strong); border-radius: 13px; background: var(--surface-strong); }
+.preference-sample span { display: block; margin-bottom: 7px; color: var(--muted); font-size: 8px; font-weight: 800; letter-spacing: .1em; text-transform: uppercase; }
+.preference-sample strong { display: block; color: var(--ink); font-size: 13px; }
+.preference-sample p { margin: 7px 0 0; color: var(--muted); font-size: 10px; line-height: 1.6; }
+
+.signal-root[data-interface-font-size="large"] :is(.nav-item, .button, .breadcrumbs, .context-bar select, .preference-switch, .preference-options button) { font-size: 13px; }
+.signal-root[data-interface-font-size="large"] :is(.eyebrow, .section-kicker, .context-bar label, .status, .card-meta, .ingest-meta) { font-size: 10.5px; }
+.signal-root[data-interface-font-size="extra-large"] :is(.nav-item, .button, .breadcrumbs, .context-bar select, .preference-switch, .preference-options button) { font-size: 15px; }
+.signal-root[data-interface-font-size="extra-large"] :is(.eyebrow, .section-kicker, .context-bar label, .status, .card-meta, .ingest-meta) { font-size: 12px; }
+
+.signal-root[data-content-font-size="large"] :is(.page-head p, .project-card p, .report-card p, .opportunity-card p, .task-query, .artifact-row p, .answer-text, .question-row strong, .policy-rule-body strong, .preference-section > p, .preference-row p, .preference-intro, .preference-note, .preference-sample p) { font-size: 12.5px; }
+.signal-root[data-content-font-size="large"] :is(.project-card h3, .report-card h3, .opportunity-card h3, .artifact-row h3, .preference-sample strong) { font-size: 15px; }
+.signal-root[data-content-font-size="extra-large"] :is(.page-head p, .project-card p, .report-card p, .opportunity-card p, .task-query, .artifact-row p, .answer-text, .question-row strong, .policy-rule-body strong, .preference-section > p, .preference-row p, .preference-intro, .preference-note, .preference-sample p) { font-size: 15px; }
+.signal-root[data-content-font-size="extra-large"] :is(.project-card h3, .report-card h3, .opportunity-card h3, .artifact-row h3, .preference-sample strong) { font-size: 18px; }
+
+.signal-root[data-dialog-font-size="large"] :is(.modal-head p, .field-help, .guided-form-hint span, .walkthrough-head > p, .walkthrough-body > p, .walkthrough-body li, .walkthrough-grid span, .walkthrough-callout span, .walkthrough-check span, .opportunity-dialog .evidence-quote p, .opportunity-dialog .modal-head p) { font-size: 14px; }
+.signal-root[data-dialog-font-size="large"] :is(.modal-head h2, .walkthrough-body h3) { font-size: 19px; }
+.signal-root[data-dialog-font-size="large"] :is(.form-control, .source-chip, .checkbox-row) { font-size: 12px; }
+.signal-root[data-dialog-font-size="extra-large"] :is(.modal-head p, .field-help, .guided-form-hint span, .walkthrough-head > p, .walkthrough-body > p, .walkthrough-body li, .walkthrough-grid span, .walkthrough-callout span, .walkthrough-check span, .opportunity-dialog .evidence-quote p, .opportunity-dialog .modal-head p) { font-size: 17px; }
+.signal-root[data-dialog-font-size="extra-large"] :is(.modal-head h2, .walkthrough-body h3) { font-size: 22px; }
+.signal-root[data-dialog-font-size="extra-large"] :is(.form-control, .source-chip, .checkbox-row) { font-size: 15px; }
 @keyframes guided-target-pulse {
   0%, 100% { box-shadow: 0 0 0 3px rgba(37,99,235,.16), 0 8px 22px rgba(37,99,235,.18); }
   50% { box-shadow: 0 0 0 8px rgba(37,99,235,.08), 0 12px 30px rgba(37,99,235,.28); }
@@ -634,6 +674,7 @@ textarea.form-control { height: 76px; padding-top: 10px; resize: vertical; }
 
 @media (max-width: 980px) {
   .task-grid, .finding-columns, .answer-layout, .program-grid, .opportunity-detail-grid, .policy-rule-list { grid-template-columns: 1fr; }
+  .font-preference-grid { grid-template-columns: 1fr; }
   .topbar-actions .connection-state { display: none; }
 }
 
@@ -683,6 +724,10 @@ textarea.form-control { height: 76px; padding-top: 10px; resize: vertical; }
   .guided-setup-head { grid-template-columns: 38px 1fr 32px; gap: 9px; }
   .guided-setup-head > span { width: 38px; height: 38px; }
   .guided-setup-panel > p { margin: 10px 0 12px; font-size: 10.5px; }
+  .preference-section { padding: 17px; }
+  .preference-row { align-items: flex-start; flex-direction: column; gap: 14px; }
+  .preference-switch { min-width: 112px; }
+  .font-size-preference p { min-height: 0; }
 }
 
 @media (max-width: 420px) {

@@ -45,6 +45,11 @@ import {
   type ResearchWalkthroughProgress,
 } from "./research-walkthrough";
 import { ModalLayer } from "./modal-layer";
+import {
+  defaultResearchPreferences,
+  type ResearchFontSize,
+  type ResearchPreferences,
+} from "./research-preferences";
 import { Icon, type IconName, type ResearchView, type ThemeMode, useShellDarkMode } from "./signal-app";
 
 export type ResearchSelectionStore = {
@@ -56,6 +61,8 @@ export type ResearchSelectionStore = {
   writeWalkthroughProgress?(value: ResearchWalkthroughProgress): Promise<void>;
   readGuidedSetupProgress?(): Promise<GuidedSetupProgress | null>;
   writeGuidedSetupProgress?(value: GuidedSetupProgress): Promise<void>;
+  readPreferences?(): Promise<ResearchPreferences | null>;
+  writePreferences?(value: ResearchPreferences): Promise<void>;
 };
 
 type LiveResearchAppProps = {
@@ -122,6 +129,7 @@ const navigation: Array<[ResearchView, string, IconName]> = [
   ["opportunities", "Findings", "spark"],
   ["reports", "Research answers", "report"],
   ["preferences", "Rules & tuning", "more"],
+  ["settings", "Preferences", "feature"],
 ];
 
 const viewLabels: Record<ResearchView, string> = {
@@ -134,6 +142,7 @@ const viewLabels: Record<ResearchView, string> = {
   investigations: "Investigations",
   reports: "Research answers",
   preferences: "Rules & tuning",
+  settings: "Preferences",
 };
 
 function toKey(value: string): string {
@@ -253,8 +262,9 @@ export function LiveResearchApp({
   const [walkthroughLoaded, setWalkthroughLoaded] = useState(false);
   const [walkthroughProgress, setWalkthroughProgress] = useState<ResearchWalkthroughProgress>(defaultWalkthroughProgress);
   const [guidedSetup, setGuidedSetup] = useState<GuidedSetupProgress>(defaultGuidedSetupProgress);
+  const [researchPreferences, setResearchPreferences] = useState<ResearchPreferences>(defaultResearchPreferences);
   const [localToasts, setLocalToasts] = useState<string[]>([]);
-  const guidedStageIntroOpen = guidedSetup.active && guidedSetup.acknowledgedStage !== guidedSetup.stage;
+  const guidedStageIntroOpen = researchPreferences.guidedSetupEnabled && guidedSetup.active && guidedSetup.acknowledgedStage !== guidedSetup.stage;
 
   const modalOpen = Boolean(
     workspaceDialog || projectDialog || projectDeletion || taskDialog || investigationSeed ||
@@ -296,6 +306,11 @@ export function LiveResearchApp({
     void selectionStore?.writeGuidedSetupProgress?.(next).catch(() => undefined);
   };
 
+  const saveResearchPreferences = (next: ResearchPreferences) => {
+    setResearchPreferences(next);
+    void selectionStore?.writePreferences?.(next).catch(() => undefined);
+  };
+
   const advanceGuidedSetup = (stage: GuidedSetupStage, values: Partial<GuidedSetupProgress> = {}) => {
     setGuidedSetup((current) => {
       const next = {
@@ -314,6 +329,11 @@ export function LiveResearchApp({
   };
 
   const openWalkthrough = () => {
+    if (!researchPreferences.guidedSetupEnabled) {
+      changeView("settings");
+      notify("Enable Guided setup in Preferences to open the research guide.");
+      return;
+    }
     setSidebarOpen(false);
     setWalkthroughProgress((current) => current.completed ? { ...current, step: 0 } : current);
     setWalkthroughOpen(true);
@@ -417,22 +437,25 @@ export function LiveResearchApp({
     setLoading(true);
     setError("");
     try {
-      const [available, storedWalkthrough, storedGuidedSetup] = await Promise.all([
+      const [available, storedWalkthrough, storedGuidedSetup, storedPreferences] = await Promise.all([
         api.listWorkspaces(),
         selectionStore?.readWalkthroughProgress?.().catch(() => null) ?? Promise.resolve(null),
         selectionStore?.readGuidedSetupProgress?.().catch(() => null) ?? Promise.resolve(null),
+        selectionStore?.readPreferences?.().catch(() => null) ?? Promise.resolve(null),
       ]);
+      const nextPreferences = storedPreferences ?? defaultResearchPreferences;
+      setResearchPreferences(nextPreferences);
       const nextWalkthrough = storedWalkthrough?.version === RESEARCH_WALKTHROUGH_VERSION ? {
         ...storedWalkthrough,
         step: Math.min(Math.max(storedWalkthrough.step, 0), RESEARCH_WALKTHROUGH_STEP_COUNT - 1),
       } : defaultWalkthroughProgress;
       setWalkthroughProgress(nextWalkthrough);
       const nextGuidedSetup = storedGuidedSetup?.version === GUIDED_SETUP_VERSION ? storedGuidedSetup : defaultGuidedSetupProgress;
-      setGuidedSetup(nextGuidedSetup);
+      setGuidedSetup(nextPreferences.guidedSetupEnabled ? nextGuidedSetup : { ...nextGuidedSetup, active: false });
       setWalkthroughLoaded(true);
       setWorkspaces(available);
       if (available.length === 0) {
-        if (!nextWalkthrough.completed && !nextWalkthrough.dismissed) {
+        if (nextPreferences.guidedSetupEnabled && !nextWalkthrough.completed && !nextWalkthrough.dismissed) {
           walkthroughAutoOpened.current = true;
           setWalkthroughOpen(true);
         } else {
@@ -463,11 +486,11 @@ export function LiveResearchApp({
   }, []);
 
   useEffect(() => {
-    if (!walkthroughLoaded || loading || modalOpen || walkthroughAutoOpened.current) return;
+    if (!researchPreferences.guidedSetupEnabled || !walkthroughLoaded || loading || modalOpen || walkthroughAutoOpened.current) return;
     if (walkthroughProgress.completed || walkthroughProgress.dismissed) return;
     walkthroughAutoOpened.current = true;
     setWalkthroughOpen(true);
-  }, [loading, modalOpen, walkthroughLoaded, walkthroughProgress.completed, walkthroughProgress.dismissed]);
+  }, [loading, modalOpen, researchPreferences.guidedSetupEnabled, walkthroughLoaded, walkthroughProgress.completed, walkthroughProgress.dismissed]);
 
   useEffect(() => {
     if (!navigationStore) return;
@@ -919,6 +942,12 @@ export function LiveResearchApp({
   };
 
   const startGuidedSetup = () => {
+    if (!researchPreferences.guidedSetupEnabled) {
+      setWalkthroughOpen(false);
+      changeView("settings");
+      notify("Enable Guided setup in Preferences before starting the walkthrough.");
+      return;
+    }
     if (!guidedSetup.completed && !guidedSetup.active && (Boolean(guidedSetup.workspaceId) || guidedSetup.stage !== "workspace")) {
       saveGuidedSetup({
         ...guidedSetup,
@@ -962,7 +991,24 @@ export function LiveResearchApp({
   const hideGuidedSetup = () => {
     saveGuidedSetup({ ...guidedSetup, active: false });
     saveWalkthroughProgress({ ...walkthroughProgress, dismissed: true });
-    notify("Guide hidden. Open Research help when you want to resume it.");
+    saveResearchPreferences({ ...researchPreferences, guidedSetupEnabled: false });
+    setWalkthroughOpen(false);
+    notify("Guided setup hidden. Re-enable it from Preferences whenever you want to use it again.");
+  };
+
+  const updateResearchPreferences = (updates: Partial<ResearchPreferences>) => {
+    const next = { ...researchPreferences, ...updates, version: 1 as const };
+    saveResearchPreferences(next);
+    if (updates.guidedSetupEnabled === false) {
+      saveGuidedSetup({ ...guidedSetup, active: false });
+      saveWalkthroughProgress({ ...walkthroughProgress, dismissed: true });
+      setWalkthroughOpen(false);
+      notify("Guided setup will remain hidden until it is re-enabled in Preferences.");
+    } else if (updates.guidedSetupEnabled === true) {
+      notify("Guided setup enabled. Open Research help when you are ready to use it.");
+    } else {
+      notify("Research preferences saved");
+    }
   };
 
   const acknowledgeGuidedStage = () => {
@@ -1048,11 +1094,11 @@ export function LiveResearchApp({
   };
   const modalDismissible = !workspaceDialog && !(busy && Boolean(projectDeletion || ruleEditor));
   const guideSurface = <>
-    {guidedSetup.active && !modalOpen ? <GuidedSetupPanel stage={guidedSetup.stage} actionStarted={guidedSetup.actionStartedStage === guidedSetup.stage} onAction={guidedSetupAction} onHide={hideGuidedSetup} onRestart={startGuidedSetup}/> : null}
-    {walkthroughLoaded && !walkthroughProgress.completed && !walkthroughProgress.dismissed && !guidedSetup.active && !modalOpen ? <button className="walkthrough-resume" onClick={openWalkthrough}><span><Icon name="report"/></span><strong>Research guide</strong><small>{guidedSetup.stage !== "workspace" ? "Resume hands-on setup" : `Step ${walkthroughProgress.step + 1} of ${RESEARCH_WALKTHROUGH_STEP_COUNT}`}</small></button> : null}
+    {researchPreferences.guidedSetupEnabled && guidedSetup.active && !modalOpen ? <GuidedSetupPanel stage={guidedSetup.stage} actionStarted={guidedSetup.actionStartedStage === guidedSetup.stage} onAction={guidedSetupAction} onHide={hideGuidedSetup} onRestart={startGuidedSetup}/> : null}
+    {researchPreferences.guidedSetupEnabled && walkthroughLoaded && !walkthroughProgress.completed && !walkthroughProgress.dismissed && !guidedSetup.active && !modalOpen ? <button className="walkthrough-resume" onClick={openWalkthrough}><span><Icon name="report"/></span><strong>Research guide</strong><small>{guidedSetup.stage !== "workspace" ? "Resume hands-on setup" : `Step ${walkthroughProgress.step + 1} of ${RESEARCH_WALKTHROUGH_STEP_COUNT}`}</small></button> : null}
   </>;
 
-  return <div className="signal-root" data-theme={dark ? "dark" : "light"} data-guided-stage={guidedSetup.active && guidedSetup.acknowledgedStage === guidedSetup.stage ? guidedSetup.stage : undefined}>
+  return <div className="signal-root" data-theme={dark ? "dark" : "light"} data-interface-font-size={researchPreferences.interfaceFontSize} data-content-font-size={researchPreferences.contentFontSize} data-dialog-font-size={researchPreferences.dialogFontSize} data-guided-stage={researchPreferences.guidedSetupEnabled && guidedSetup.active && guidedSetup.acknowledgedStage === guidedSetup.stage ? guidedSetup.stage : undefined}>
     <div className="ambient ambient-one"/><div className="ambient ambient-two"/>
     <div className="app-shell">
       <aside id="research-navigation" className={`sidebar ${sidebarOpen ? "open" : ""}`} aria-label="Research navigation">
@@ -1063,7 +1109,7 @@ export function LiveResearchApp({
         </div>
         <nav className="nav-stack" aria-label="Primary navigation">
           {navigation.map(([key, label, icon]) => <button className={`nav-item guided-nav-${key} ${view === key ? "active" : ""}`} onClick={() => changeView(key)} key={key}><Icon name={icon}/><span>{label}</span>{key === "sources" && numeric(selectedProject?.task_count) > 0 ? <b>{formatCount(selectedProject?.task_count)}</b> : key === "signals" && numeric(selectedProject?.artifact_count) > 0 ? <i>{formatCount(selectedProject?.artifact_count)}</i> : null}</button>)}
-          <button className="nav-item guide-nav-item" onClick={openWalkthrough}><Icon name="report"/><span>Research help</span>{guidedSetup.completed || walkthroughProgress.completed ? <Icon name="check"/> : <i>{guidedSetup.stage === "workspace" ? "Guide" : "Resume"}</i>}</button>
+          {researchPreferences.guidedSetupEnabled ? <button className="nav-item guide-nav-item" onClick={openWalkthrough}><Icon name="report"/><span>Research help</span>{guidedSetup.completed || walkthroughProgress.completed ? <Icon name="check"/> : <i>{guidedSetup.stage === "workspace" ? "Guide" : "Resume"}</i>}</button> : null}
         </nav>
         <div className="sidebar-actions">
           <button className={`button primary sidebar-new-research ${selectedProject ? "guided-task-action" : "guided-project-action"}`} onClick={() => { setSidebarOpen(false); selectedProject ? setTaskDialog(true) : openProjectCreation(); }}><Icon name="plus"/>{selectedProject ? "New task" : "New project"}</button>
@@ -1080,7 +1126,7 @@ export function LiveResearchApp({
         <section className="page-content" aria-busy={loading}>
           {error && <div className="error-banner"><strong>Research request failed</strong><span>{error}</span><button onClick={() => setError("")} aria-label="Dismiss error"><Icon name="close"/></button></div>}
           {loading && <ResearchLoading initial={!selectedProject}/>}
-          {!selectedProject && !loading ? <EmptyProject onCreate={openProjectCreation}/> : null}
+          {!selectedProject && !loading && view !== "settings" ? <EmptyProject onCreate={openProjectCreation}/> : null}
           {selectedProject && view === "overview" ? <Overview project={selectedProject} live={live} onNewTask={() => setTaskDialog(true)} onViewTasks={() => changeView("sources")}/> : null}
           {view === "projects" ? <Projects projects={projects} selectedId={projectId} canDelete={canManageProjects} busy={busy} onSelect={(id) => void chooseProject(id)} onCreate={openProjectCreation} onDelete={(project) => void openProjectDeletion(project)}/> : null}
           {selectedProject && view === "sources" ? <Tasks tasks={live.tasks} runs={live.runs} busy={busy} onCreate={() => setTaskDialog(true)} onRun={(task) => void runTask(task)} onToggle={(task) => void toggleTask(task)}/> : null}
@@ -1090,6 +1136,7 @@ export function LiveResearchApp({
           {selectedProject && view === "investigations" ? <Investigations investigations={live.investigations} onCreate={() => openInvestigation()}/> : null}
           {selectedProject && view === "reports" ? <Answers questions={live.questions} active={answer} pending={pendingQuestion} loadingQuestion={loadingQuestion} busy={busy} guidedQuestion={guidedSetup.active && guidedSetup.stage === "question" && guidedSetup.projectId === selectedProject.id ? GUIDED_QUESTION : undefined} onAsk={(question) => void ask(question)} onOpen={(id) => void openQuestion(id)}/> : null}
           {selectedProject && view === "preferences" ? <PolicyRules rules={live.policyRules} canManage={canManageProjects} busy={busy} onCreate={() => setRuleEditor("new")} onReevaluate={() => void reevaluateEvidence()} onEdit={(rule) => setRuleEditor(rule)} onToggle={async (rule) => { beginOperation(`${rule.status === "active" ? "Disabling" : "Enabling"} ${rule.name}`); setError(""); try { await api.updateProjectPolicyRule(workspaceId, selectedProject.id, rule.id, { expectedVersion: rule.version, status: rule.status === "active" ? "disabled" : "active" }); await refreshProject(); notify(`${rule.name} ${rule.status === "active" ? "disabled" : "enabled"}`); } catch (caught) { setError(messageOf(caught)); } finally { endOperation(); } }} onDelete={async (rule) => { beginOperation(`Deleting ${rule.name}`); setError(""); try { await api.deleteProjectPolicyRule(workspaceId, selectedProject.id, rule.id, rule.version); await refreshProject(); notify(`${rule.name} deleted`); } catch (caught) { setError(messageOf(caught)); } finally { endOperation(); } }}/> : null}
+          {view === "settings" ? <ResearchPreferencesView preferences={researchPreferences} onChange={updateResearchPreferences} onOpenGuide={openWalkthrough}/> : null}
           {selectedProject && ["sources", "signals", "opportunities", "reports"].includes(view) ? <PaginationControls pagination={pagination} loading={loading} onPage={changePage}/> : null}
         </section>
       </main>
@@ -1228,8 +1275,8 @@ export function LiveResearchApp({
         window.setTimeout(() => void refreshProject().catch(() => undefined), 8000);
       } catch (caught) { setError(messageOf(caught)); } finally { endOperation(); }
     }}/>}
-    {guidedStageIntroOpen && <GuidedSetupDialog stage={guidedSetup.stage} onContinue={acknowledgeGuidedStage} onHide={hideGuidedSetup}/>}
-    {walkthroughOpen && <ResearchWalkthrough
+    {researchPreferences.guidedSetupEnabled && guidedStageIntroOpen && <GuidedSetupDialog stage={guidedSetup.stage} onContinue={acknowledgeGuidedStage} onHide={hideGuidedSetup}/>}
+    {researchPreferences.guidedSetupEnabled && walkthroughOpen && <ResearchWalkthrough
       step={walkthroughProgress.step}
       hasProject={Boolean(selectedProject)}
       onStep={changeWalkthroughStep}
@@ -1240,13 +1287,64 @@ export function LiveResearchApp({
     />}
     {operationMessage && <OperationStatus message={operationMessage}/>}
     </ModalLayer>
-    {floatingLayer ? createPortal(<div className="signal-root signal-floating-root" data-theme={dark ? "dark" : "light"} data-guided-stage={guidedSetup.active && guidedSetup.acknowledgedStage === guidedSetup.stage ? guidedSetup.stage : undefined}>{guideSurface}</div>, floatingLayer) : guideSurface}
+    {floatingLayer ? createPortal(<div className="signal-root signal-floating-root" data-theme={dark ? "dark" : "light"} data-interface-font-size={researchPreferences.interfaceFontSize} data-content-font-size={researchPreferences.contentFontSize} data-dialog-font-size={researchPreferences.dialogFontSize} data-guided-stage={researchPreferences.guidedSetupEnabled && guidedSetup.active && guidedSetup.acknowledgedStage === guidedSetup.stage ? guidedSetup.stage : undefined}>{guideSurface}</div>, floatingLayer) : guideSurface}
     <div className="toast-region" aria-live="polite">{localToasts.map((toast, index) => <div className="toast" key={`${toast}-${index}`}><Icon name="check"/><span>{toast}</span></div>)}</div>
   </div>;
 }
 
 function EmptyProject({ onCreate }: { onCreate: () => void }) {
   return <div className="onboarding-card"><span className="metric-icon"><Icon name="folder"/></span><div className="section-kicker">Start with a focused question</div><h1>Create your first research project</h1><p>Projects keep collection tasks, evidence, extracted concepts, feedback classifications, and cited answers together.</p><button className="button primary guided-project-action" onClick={onCreate}><Icon name="plus"/>Create project</button></div>;
+}
+
+const fontSizeOptions: Array<{ value: ResearchFontSize; label: string }> = [
+  { value: "standard", label: "Standard" },
+  { value: "large", label: "Large" },
+  { value: "extra-large", label: "Extra large" },
+];
+
+function FontSizePreference({ label, description, value, onChange }: {
+  label: string;
+  description: string;
+  value: ResearchFontSize;
+  onChange: (value: ResearchFontSize) => void;
+}) {
+  return <fieldset className="font-size-preference">
+    <legend>{label}</legend>
+    <p>{description}</p>
+    <div className="preference-options">
+      {fontSizeOptions.map((option) => <button type="button" className={value === option.value ? "selected" : ""} aria-pressed={value === option.value} onClick={() => onChange(option.value)} key={option.value}>{option.label}</button>)}
+    </div>
+  </fieldset>;
+}
+
+function ResearchPreferencesView({ preferences, onChange, onOpenGuide }: {
+  preferences: ResearchPreferences;
+  onChange: (updates: Partial<ResearchPreferences>) => void;
+  onOpenGuide: () => void;
+}) {
+  return <>
+    <PageHead kicker="Personal settings" title="Make Signal comfortable to use." description="These preferences are saved privately for your account and apply across Research sessions."/>
+    <div className="preferences-layout">
+      <section className="panel preference-section">
+        <div className="preference-row">
+          <div><div className="section-kicker">Onboarding</div><h2>Guided setup</h2><p>Show the first-login walkthrough, step dialogs, highlighted actions, and floating guide controls.</p></div>
+          <button type="button" className={`preference-switch ${preferences.guidedSetupEnabled ? "on" : ""}`} role="switch" aria-checked={preferences.guidedSetupEnabled} onClick={() => onChange({ guidedSetupEnabled: !preferences.guidedSetupEnabled })}><span/>{preferences.guidedSetupEnabled ? "Shown" : "Hidden"}</button>
+        </div>
+        <div className="preference-note"><Icon name={preferences.guidedSetupEnabled ? "check" : "close"}/><span>{preferences.guidedSetupEnabled ? "The guide is available from Research help. It will never create records without your action." : "The guide is permanently dismissed and will not open automatically or show a launcher until you re-enable it here."}</span></div>
+        {preferences.guidedSetupEnabled ? <button className="button subtle" onClick={onOpenGuide}><Icon name="report"/>Open Research help</button> : null}
+      </section>
+
+      <section className="panel preference-section">
+        <div className="section-kicker">Typography</div><h2>Font sizes</h2><p className="preference-intro">Choose separate sizes for controls, research material, and focused reading surfaces. Changes apply immediately.</p>
+        <div className="font-preference-grid">
+          <FontSizePreference label="Interface and controls" description="Navigation, buttons, selectors, labels, and status text." value={preferences.interfaceFontSize} onChange={(interfaceFontSize) => onChange({ interfaceFontSize })}/>
+          <FontSizePreference label="Research content" description="Cards, summaries, evidence, findings, rules, and saved answers." value={preferences.contentFontSize} onChange={(contentFontSize) => onChange({ contentFontSize })}/>
+          <FontSizePreference label="Dialogs and guides" description="Finding details, forms, walkthroughs, and other focused dialogs." value={preferences.dialogFontSize} onChange={(dialogFontSize) => onChange({ dialogFontSize })}/>
+        </div>
+        <div className="preference-sample"><span>Preview</span><strong>Readable research stays traceable to its supporting evidence.</strong><p>Use the controls above to adjust each part of the interface without changing your browser settings.</p></div>
+      </section>
+    </div>
+  </>;
 }
 
 function PaginationControls({ pagination, loading, onPage }: { pagination: Pagination; loading: boolean; onPage: (offset: number) => void }) {

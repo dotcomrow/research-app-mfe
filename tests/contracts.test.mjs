@@ -129,3 +129,28 @@ test("the research guide is detailed, resumable, and stored by the shell", async
   assert.match(styles, /\.walkthrough-dialog\.research-dialog\.modal-open/);
   assert.match(styles, /height:\s*100dvh/);
 });
+
+test("research preferences persist guide visibility and readable font sizes", async () => {
+  const [moduleSource, navigationSource, preferencesSource, liveAppSource, styles] = await Promise.all([
+    readFile("src/index.ts", "utf8"),
+    readFile("src/research-navigation.ts", "utf8"),
+    readFile("src/research-preferences.ts", "utf8"),
+    readFile("src/live-research-app.tsx", "utf8"),
+    readFile("src/signal.css", "utf8"),
+  ]);
+  assert.match(moduleSource, /runtime\.services\.storage\.get<string>\("research:preferences"\)/);
+  assert.match(moduleSource, /runtime\.services\.storage\.set\("research:preferences"/);
+  assert.match(navigationSource, /"settings"/);
+  assert.match(preferencesSource, /guidedSetupEnabled:\s*boolean/);
+  assert.match(preferencesSource, /interfaceFontSize:\s*ResearchFontSize/);
+  assert.match(preferencesSource, /contentFontSize:\s*ResearchFontSize/);
+  assert.match(preferencesSource, /dialogFontSize:\s*ResearchFontSize/);
+  assert.match(liveAppSource, /The guide is permanently dismissed/);
+  assert.match(liveAppSource, /data-interface-font-size={researchPreferences\.interfaceFontSize}/);
+  assert.match(liveAppSource, /data-content-font-size={researchPreferences\.contentFontSize}/);
+  assert.match(liveAppSource, /data-dialog-font-size={researchPreferences\.dialogFontSize}/);
+  assert.match(styles, /data-interface-font-size="extra-large"/);
+  assert.match(styles, /data-content-font-size="extra-large"/);
+  assert.match(styles, /data-dialog-font-size="extra-large"/);
+  assert.doesNotMatch(`${moduleSource}\n${preferencesSource}\n${liveAppSource}`, /localStorage|sessionStorage/);
+});
