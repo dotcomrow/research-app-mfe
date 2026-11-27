@@ -97,6 +97,9 @@ test("the research guide is detailed, resumable, and stored by the shell", async
   assert.match(liveAppSource, /api\.listObservations/);
   assert.match(liveAppSource, /Existing guided task verified and resumed/);
   assert.match(liveAppSource, /created\.query\.name !== `\$\{input\.name\} query`/);
+  assert.match(liveAppSource, /artifacts_updated > 0/);
+  assert.match(liveAppSource, /Boolean\(item\.summary_text\?\.trim\(\)\)/);
+  assert.doesNotMatch(liveAppSource, /item\.analysis_result/);
   assert.match(liveAppSource, /complaint observation/);
   assert.match(liveAppSource, /feature-request observation/);
   assert.match(liveAppSource, /api\.getOpportunity/);

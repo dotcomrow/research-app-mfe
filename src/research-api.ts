@@ -154,7 +154,6 @@ export type Artifact = {
   source_name: string;
   investigation_id: string | null;
   summary_text: string | null;
-  analysis_result?: JsonValue;
   confidence: number | null;
   model_ref: string | null;
   processing_status: string | null;

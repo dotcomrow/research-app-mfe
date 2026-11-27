@@ -546,27 +546,29 @@ export function LiveResearchApp({
         ]);
         if (cancelled) return;
         setLive((current) => ({ ...current, artifacts: artifacts.items, runs: runs.items, concepts: concepts.items, observations: observations.items }));
-        const run = runs.items.find((item) => !guidedSetup.taskId || item.task_id === guidedSetup.taskId);
-        const processed = artifacts.items.find((item) => item.processing_status && !["queued", "running", "processing", "pending", "failed"].includes(item.processing_status.toLowerCase()) && !item.processing_error && Boolean(item.summary_text?.trim()) && item.analysis_result !== null && item.analysis_result !== undefined);
+        const taskRuns = runs.items.filter((item) => !guidedSetup.taskId || item.task_id === guidedSetup.taskId);
+        const completedRun = taskRuns.find((item) => item.status === "succeeded" && item.records_seen > 0 && (item.artifacts_created > 0 || item.artifacts_updated > 0));
+        const latestRun = taskRuns[0];
+        const processed = artifacts.items.find((item) => item.processing_status && !["queued", "running", "processing", "pending", "failed"].includes(item.processing_status.toLowerCase()) && !item.processing_error && Boolean(item.summary_text?.trim()));
         const hasComplaint = observations.items.some((item) => item.observation_type === "complaint" && item.evidence_count > 0);
         const hasFeatureRequest = observations.items.some((item) => item.observation_type === "feature-request" && item.evidence_count > 0);
-        if (run?.status === "failed") {
-          setError(run.error_summary || "The guided collection task failed.");
+        if (!completedRun && latestRun?.status === "failed") {
+          setError(latestRun.error_summary || "The guided collection task failed.");
           return;
         }
         const processingFailure = artifacts.items.find((item) => item.processing_error || item.processing_status?.toLowerCase() === "failed");
-        if (processingFailure) {
+        if (!processed && processingFailure) {
           setError(processingFailure.processing_error || "The guided artifact failed during analysis.");
           return;
         }
-        if (run?.status === "succeeded" && run.records_seen > 0 && run.artifacts_created > 0 && processed && concepts.items.length > 0 && hasComplaint && hasFeatureRequest) {
+        if (completedRun && processed && concepts.items.length > 0 && hasComplaint && hasFeatureRequest) {
           setError("");
           advanceGuidedSetup("review-evidence");
           notify("Guided evidence is ready to review");
           return;
         }
-        if (run?.status === "succeeded" && processed) {
-          const missing = [run.records_seen < 1 ? "source records" : "", run.artifacts_created < 1 ? "created artifact" : "", concepts.items.length === 0 ? "concepts" : "", !hasComplaint ? "complaint observation" : "", !hasFeatureRequest ? "feature-request observation" : ""].filter(Boolean);
+        if (completedRun && processed) {
+          const missing = [concepts.items.length === 0 ? "concepts" : "", !hasComplaint ? "complaint observation" : "", !hasFeatureRequest ? "feature-request observation" : ""].filter(Boolean);
           if (missing.length > 0) setError(`The guided artifact finished processing but is incomplete: missing ${missing.join(", ")}.`);
         }
       } catch (caught) {

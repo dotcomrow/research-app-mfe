@@ -70,7 +70,7 @@ const artifacts: Artifact[] = [
     source_type_key: "public-web", source_name: "Public web",
     investigation_id: null,
     summary_text: "Small product teams want review clustering without enterprise pricing or a long setup process.",
-    analysis_result: {}, confidence: 0.91, model_ref: "ollama/local-summary", processing_status: "succeeded", processing_error: null,
+    confidence: 0.91, model_ref: "ollama/local-summary", processing_status: "succeeded", processing_error: null,
   },
   {
     id: "50000000-0000-4000-8000-000000000002", title: "Users ask for a privacy-first subscription tracker",
@@ -78,7 +78,7 @@ const artifacts: Artifact[] = [
     source_type_key: "public-api", source_name: "Reddit public search",
     investigation_id: null,
     summary_text: "Recurring requests emphasize local-first data, shared household access, and reliable renewal alerts.",
-    analysis_result: {}, confidence: 0.86, model_ref: "ollama/local-summary", processing_status: "succeeded", processing_error: null,
+    confidence: 0.86, model_ref: "ollama/local-summary", processing_status: "succeeded", processing_error: null,
   },
 ];
 
