@@ -96,6 +96,10 @@ test("the research guide is detailed, resumable, and stored by the shell", async
   assert.match(liveAppSource, /stage !== "answer"/);
   assert.match(liveAppSource, /api\.listObservations/);
   assert.match(liveAppSource, /Existing guided task verified and resumed/);
+  assert.match(liveAppSource, /workspaceOptionLabel\(workspace, workspaces\)/);
+  assert.match(liveAppSource, /created \$\{formatTime\(workspace\.created_at\)\}/);
+  assert.match(liveAppSource, /available\.find\(\(item\) => item\.id === storedWorkspace\)[\s\S]*available\.find\(\(item\) => item\.id === nextGuidedSetup\.workspaceId\)/);
+  assert.match(liveAppSource, /Existing workspace selected for guided setup/);
   assert.match(liveAppSource, /created\.query\.name !== `\$\{input\.name\} query`/);
   assert.match(liveAppSource, /artifacts_updated > 0/);
   assert.match(liveAppSource, /Boolean\(item\.summary_text\?\.trim\(\)\)/);

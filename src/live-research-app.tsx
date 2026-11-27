@@ -162,6 +162,11 @@ function formatTime(value: string | null | undefined): string {
   return new Intl.DateTimeFormat(undefined, { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" }).format(date);
 }
 
+function workspaceOptionLabel(workspace: Workspace, workspaces: Workspace[]): string {
+  const duplicateName = workspaces.some((candidate) => candidate.id !== workspace.id && candidate.name.trim().toLowerCase() === workspace.name.trim().toLowerCase());
+  return duplicateName ? `${workspace.name} · created ${formatTime(workspace.created_at)}` : workspace.name;
+}
+
 function messageOf(error: unknown): string {
   return error instanceof Error ? error.message : "The research service could not complete the request.";
 }
@@ -424,8 +429,8 @@ export function LiveResearchApp({
         selectionStore?.readWorkspaceId() ?? Promise.resolve(null),
         selectionStore?.readProjectId() ?? Promise.resolve(null),
       ]);
-      const workspace = available.find((item) => item.id === nextGuidedSetup.workspaceId)
-        ?? available.find((item) => item.id === storedWorkspace)
+      const workspace = available.find((item) => item.id === storedWorkspace)
+        ?? available.find((item) => item.id === nextGuidedSetup.workspaceId)
         ?? available[0]!;
       await loadWorkspace(workspace.id, nextGuidedSetup.projectId ?? storedProject);
     } catch (caught) {
@@ -902,7 +907,12 @@ export function LiveResearchApp({
     if (!guidedSetup.completed && !guidedSetup.active && (Boolean(guidedSetup.workspaceId) || guidedSetup.stage !== "workspace")) {
       saveGuidedSetup({ ...guidedSetup, active: true });
       setWalkthroughOpen(false);
-      if (guidedSetup.stage === "workspace") setWorkspaceDialog(true);
+      if (guidedSetup.stage === "workspace") {
+        if (workspaceId) {
+          advanceGuidedSetup("project", { workspaceId });
+          changeView("projects");
+        } else setWorkspaceDialog(true);
+      }
       else if (guidedSetup.stage === "project") changeView("projects");
       else if (guidedSetup.stage === "task" || guidedSetup.stage === "evidence") changeView("sources");
       else if (guidedSetup.stage === "review-evidence") changeView("signals");
@@ -935,7 +945,11 @@ export function LiveResearchApp({
 
   const guidedSetupAction = () => {
     if (guidedSetup.stage === "workspace") {
-      setWorkspaceDialog(true);
+      if (workspaceId) {
+        advanceGuidedSetup("project", { workspaceId });
+        changeView("projects");
+        setProjectDialog(true);
+      } else setWorkspaceDialog(true);
     } else if (guidedSetup.stage === "project") {
       changeView("projects");
       setProjectDialog(true);
@@ -1011,7 +1025,7 @@ export function LiveResearchApp({
 
       <main className="main-area">
         <header className="topbar"><button className="icon-button mobile-only" onClick={() => setSidebarOpen(true)} aria-label="Open menu" aria-expanded={sidebarOpen} aria-controls="research-navigation"><Icon name="menu"/></button><div className="breadcrumbs"><span>Research</span><i>/</i><strong>{viewLabels[view]}</strong></div><div className="topbar-actions"><span className={`connection-state ${error ? "error" : ""}`}><i/>{error ? "Needs attention" : "Backend connected"}</span><button className="button subtle" disabled={loading} onClick={() => void refresh()}><Icon name="pulse"/>{loading ? "Loading" : "Refresh"}</button></div><div className="shell-control-reserve" aria-hidden="true"/></header>
-        <div className="context-bar" aria-label="Research context"><label><span>Workspace</span><select value={workspaceId} onChange={(event) => void loadWorkspace(event.target.value)}>{workspaces.map((workspace) => <option value={workspace.id} key={workspace.id}>{workspace.name}</option>)}</select></label><label><span>Project</span>{projects.length > 0 ? <select value={projectId} onChange={(event) => void chooseProject(event.target.value)}>{projects.map((project) => <option value={project.id} key={project.id}>{project.name}</option>)}</select> : <button className="text-link" onClick={openProjectCreation}>Create a project</button>}</label></div>
+        <div className="context-bar" aria-label="Research context"><label><span>Workspace</span><select value={workspaceId} onChange={(event) => void loadWorkspace(event.target.value)}>{workspaces.map((workspace) => <option value={workspace.id} key={workspace.id}>{workspaceOptionLabel(workspace, workspaces)}</option>)}</select></label><label><span>Project</span>{projects.length > 0 ? <select value={projectId} onChange={(event) => void chooseProject(event.target.value)}>{projects.map((project) => <option value={project.id} key={project.id}>{project.name}</option>)}</select> : <button className="text-link" onClick={openProjectCreation}>Create a project</button>}</label></div>
         <section className="page-content" aria-busy={loading}>
           {error && <div className="error-banner"><strong>Research request failed</strong><span>{error}</span><button onClick={() => setError("")} aria-label="Dismiss error"><Icon name="close"/></button></div>}
           {loading && <ResearchLoading initial={!selectedProject}/>}
@@ -1034,6 +1048,17 @@ export function LiveResearchApp({
     {workspaceDialog && <WorkspaceDialog busy={busy} guided={guidedSetup.active && guidedSetup.stage === "workspace"} onSubmit={async (name) => {
       beginOperation("Creating the research workspace"); setError("");
       try {
+        const existingGuidedWorkspace = guidedSetup.active && guidedSetup.stage === "workspace"
+          ? workspaces.filter((workspace) => workspace.name.trim().toLowerCase() === name.trim().toLowerCase()).sort((left, right) => new Date(left.created_at).valueOf() - new Date(right.created_at).valueOf())[0]
+          : undefined;
+        if (existingGuidedWorkspace) {
+          setWorkspaceDialog(false);
+          await loadWorkspace(existingGuidedWorkspace.id);
+          advanceGuidedSetup("project", { workspaceId: existingGuidedWorkspace.id });
+          setProjectDialog(true);
+          notify("Existing workspace selected for guided setup");
+          return;
+        }
         const workspace = await api.createWorkspace({ workspaceKey: `${toKey(name)}-${Date.now().toString(36).slice(-5)}`, name });
         if (!workspace.id || workspace.name !== name || workspace.status !== "active") throw new Error("The workspace was returned with incomplete or unexpected data.");
         const next = await api.listWorkspaces();
