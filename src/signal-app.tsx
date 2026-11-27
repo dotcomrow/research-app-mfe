@@ -4,6 +4,7 @@ import { useEffect, useLayoutEffect, useMemo, useState } from "react";
 import type { FormEvent, ReactNode } from "react";
 import { ModalLayer } from "./modal-layer";
 import type { ResearchNavigationStore } from "./research-navigation";
+import { USER_PREFERENCES_OPEN_EVENT } from "./research-preferences";
 
 export type ResearchView = "overview" | "opportunities" | "signals" | "projects" | "sources" | "programs" | "investigations" | "reports" | "preferences" | "settings";
 type View = ResearchView;
@@ -203,6 +204,16 @@ export function SignalApp({
     });
   }, [navigationStore]);
 
+  useEffect(() => {
+    const openPreferences = () => {
+      setView("settings");
+      setSidebarOpen(false);
+      void navigationStore?.writeView("settings").catch(() => undefined);
+    };
+    window.addEventListener(USER_PREFERENCES_OPEN_EVENT, openPreferences);
+    return () => window.removeEventListener(USER_PREFERENCES_OPEN_EVENT, openPreferences);
+  }, [navigationStore]);
+
   const toggleWatch = (id: number) => {
     const isWatched = watched.includes(id);
     setWatched((items) => isWatched ? items.filter((item) => item !== id) : [...items, id]);
@@ -226,7 +237,7 @@ export function SignalApp({
         </div>
         <nav className="nav-stack" aria-label="Primary navigation">
           {([
-            ["overview", "Overview", "overview"], ["opportunities", "Opportunities", "spark"], ["signals", "Signal monitor", "pulse"], ["projects", "Research projects", "folder"], ["sources", "Sources", "network"], ["programs", "Continuous scanning", "pulse"], ["investigations", "Investigations", "search"], ["reports", "Reports", "report"], ["settings", "Preferences", "feature"],
+            ["overview", "Overview", "overview"], ["opportunities", "Opportunities", "spark"], ["signals", "Signal monitor", "pulse"], ["projects", "Research projects", "folder"], ["sources", "Sources", "network"], ["programs", "Continuous scanning", "pulse"], ["investigations", "Investigations", "search"], ["reports", "Reports", "report"],
           ] as [View, string, IconName][]).map(([key, label, icon]) => <button className={`nav-item ${view === key ? "active" : ""}`} onClick={() => changeView(key)} key={key}><Icon name={icon}/><span>{label}</span>{key === "opportunities" ? <b>24</b> : key === "signals" ? <i>7</i> : null}</button>)}
         </nav>
         <div className="sidebar-actions" aria-label="Research actions">

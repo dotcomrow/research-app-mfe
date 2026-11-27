@@ -47,6 +47,7 @@ import {
 import { ModalLayer } from "./modal-layer";
 import {
   defaultResearchPreferences,
+  USER_PREFERENCES_OPEN_EVENT,
   type ResearchFontSize,
   type ResearchPreferences,
 } from "./research-preferences";
@@ -129,7 +130,6 @@ const navigation: Array<[ResearchView, string, IconName]> = [
   ["opportunities", "Findings", "spark"],
   ["reports", "Research answers", "report"],
   ["preferences", "Rules & tuning", "more"],
-  ["settings", "Preferences", "feature"],
 ];
 
 const viewLabels: Record<ResearchView, string> = {
@@ -913,6 +913,17 @@ export function LiveResearchApp({
     }
     void navigationStore?.writeView(nextView).catch((caught) => setError(messageOf(caught)));
   };
+
+  useEffect(() => {
+    const openPreferences = () => {
+      setView("settings");
+      setSidebarOpen(false);
+      setPagination(emptyPagination);
+      void navigationStore?.writeView("settings").catch((caught) => setError(messageOf(caught)));
+    };
+    window.addEventListener(USER_PREFERENCES_OPEN_EVENT, openPreferences);
+    return () => window.removeEventListener(USER_PREFERENCES_OPEN_EVENT, openPreferences);
+  }, [navigationStore]);
 
   const changePage = async (offset: number) => {
     setLoading(true);

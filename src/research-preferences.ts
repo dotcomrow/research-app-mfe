@@ -1,5 +1,7 @@
 export type ResearchFontSize = "standard" | "large" | "extra-large";
 
+export const USER_PREFERENCES_OPEN_EVENT = "suncoast:user-preferences:open";
+
 export type ResearchPreferences = {
   version: 1;
   guidedSetupEnabled: boolean;
