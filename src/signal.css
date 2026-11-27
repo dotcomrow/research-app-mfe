@@ -687,7 +687,13 @@ textarea.form-control { height: 76px; padding-top: 10px; resize: vertical; }
 [data-guided-stage="rule"] .guided-rule-action,
 [data-guided-stage="reevaluate"] .guided-reevaluate-action,
 [data-guided-stage="review-finding"] .guided-nav-opportunities,
+[data-guided-stage="task-controls"] .guided-nav-sources,
+[data-guided-stage="investigation"] .guided-investigation-action,
+[data-guided-stage="investigation-review"] .guided-nav-investigations,
+[data-guided-stage="program"] .page-head .button.primary,
+[data-guided-stage="program-review"] .guided-nav-programs,
 [data-guided-stage="question"] .question-form,
+[data-guided-stage="preferences"] .guided-setup-panel .button.primary,
 [data-guided-stage="complete"] .guided-setup-panel .button.primary {
   position: relative;
   z-index: 2;
@@ -703,6 +709,11 @@ textarea.form-control { height: 76px; padding-top: 10px; resize: vertical; }
   [data-guided-stage] .guided-rule-action,
   [data-guided-stage] .guided-reevaluate-action,
   [data-guided-stage] .guided-nav-opportunities,
+  [data-guided-stage] .guided-nav-sources,
+  [data-guided-stage] .guided-investigation-action,
+  [data-guided-stage] .guided-nav-investigations,
+  [data-guided-stage] .guided-nav-programs,
+  [data-guided-stage] .page-head .button.primary,
   [data-guided-stage] .question-form,
   [data-guided-stage] .guided-setup-panel .button.primary { animation: none; }
 }

@@ -89,6 +89,8 @@ test("the research guide is detailed, resumable, and stored by the shell", async
   assert.match(walkthroughSource, /Configure the first collection task/);
   assert.match(walkthroughSource, /Configure the rules that promote findings/);
   assert.match(walkthroughSource, /Ask focused questions of the collected evidence/);
+  assert.match(walkthroughSource, /Expand a result with a bounded investigation/);
+  assert.match(walkthroughSource, /Turn a proven search into continuous scanning/);
   assert.match(walkthroughSource, /Run, refine, and expand until the signal is useful/);
   assert.match(walkthroughSource, /Start hands-on setup/);
   assert.match(walkthroughSource, /Skip for now/);
@@ -209,11 +211,23 @@ test("project deletion makes the exact-name confirmation clear and copyable", as
 
 test("public API tasks expose flexible requests, mapping, pagination, and Vault-backed authentication", async () => {
   const liveAppSource = await readFile("src/live-research-app.tsx", "utf8");
-  assert.match(liveAppSource, /REST \/ JSON/);
+  assert.match(liveAppSource, /<option value="rest">REST<\/option>/);
   assert.match(liveAppSource, /GraphQL/);
   assert.match(liveAppSource, /RESPONSE JSON SCHEMA/);
   assert.match(liveAppSource, /Page number/);
   assert.match(liveAppSource, /OAuth 2 client credentials/);
   assert.match(liveAppSource, /secret\/research-api-/);
   assert.match(liveAppSource, /sensitive\. Store its value in Vault/);
+});
+
+test("tasks support XML, text, authenticated websites, video transcripts, and OpenWebUI extraction", async () => {
+  const liveAppSource = await readFile("src/live-research-app.tsx", "utf8");
+  assert.match(liveAppSource, /Plain text \/ unstructured/);
+  assert.match(liveAppSource, /XML elements and attributes become a normalized object/);
+  assert.match(liveAppSource, /Website requests/);
+  assert.match(liveAppSource, /Video and transcript/);
+  assert.match(liveAppSource, /OpenWebUI speech-to-text/);
+  assert.match(liveAppSource, /Send each collected result to OpenWebUI/);
+  assert.match(liveAppSource, /output_format/);
+  assert.match(liveAppSource, /research-source/);
 });

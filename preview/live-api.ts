@@ -19,6 +19,7 @@ let projects: Project[] = [{
 
 const sourceTypes: SourceType[] = [
   ["public-web", "web", "Public website", "none"], ["public-api", "api", "Public API", "none"],
+  ["public-video", "media", "Public video or transcript", "none"],
   ["rss-atom", "feed", "RSS or Atom feed", "none"], ["manual-note", "manual", "Manual note", "none"],
   ["apple-app-store", "software-marketplace", "Apple App Store", "public"],
   ["hacker-news", "community", "Hacker News", "public"],

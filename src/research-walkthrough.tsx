@@ -36,6 +36,8 @@ const steps: WalkthroughStep[] = [
         <li><strong>Collection task</strong><span>A source, search or input, and optional schedule that produces source records.</span></li>
         <li><strong>Artifact and observation</strong><span>The captured source plus the complaints, requests, strengths, entities, and other signals extracted from it.</span></li>
         <li><strong>Finding</strong><span>An opportunity promoted only after your rules see enough converging evidence.</span></li>
+        <li><strong>Investigation</strong><span>A bounded, recipe-driven set of child tasks that follows up on a result without losing its lineage.</span></li>
+        <li><strong>Continuous program</strong><span>A scheduled and budgeted monitor that revisits useful sources and maintains a crawl frontier.</span></li>
         <li><strong>Research answer</strong><span>A question answered from collected evidence with citations back to the source material.</span></li>
       </ol>
       <div className="walkthrough-callout"><strong>The key principle</strong><span>A single exciting quote is a lead. Repeated evidence from multiple sources is a finding.</span></div>
@@ -89,7 +91,40 @@ const steps: WalkthroughStep[] = [
     </>,
   },
   {
-    eyebrow: "Step 3 · Run",
+    eyebrow: "Step 3 · Configure",
+    title: "Use flexible sources and manage task lifecycle",
+    summary: "Collection tasks support simple notes, source connectors, public REST or GraphQL APIs, schedules, and safe lifecycle controls.",
+    icon: "network",
+    view: "sources",
+    actionLabel: "Open task controls",
+    body: <>
+      <p>After the first manual-note test, edit or create tasks for the sources your research actually needs. Every task keeps its connection, query, schedule, runs, durable raw artifacts, and optional AI extraction provenance separate.</p>
+      <h3>Flexible public APIs</h3>
+      <ul>
+        <li><strong>Request:</strong> configure endpoint, REST or GraphQL, method, parameters, headers, variables, and JSON body.</li>
+        <li><strong>Response format:</strong> detect or select JSON, XML, or plain text. JSON and XML support dot-path record mapping; unstructured text becomes a complete source artifact.</li>
+        <li><strong>Authentication:</strong> reference a flat Vault secret for bearer, API-key, basic, or OAuth client-credentials access. Secret values are never stored in the task.</li>
+        <li><strong>Response mapping:</strong> identify the records array plus ID, title, URL, content, and publication-date paths; optionally validate with JSON Schema.</li>
+        <li><strong>Pagination and limits:</strong> choose page, offset, or cursor pagination and cap pages plus delay so one run cannot expand without bounds.</li>
+      </ul>
+      <h3>Authenticated websites, video, and AI extraction</h3>
+      <ul>
+        <li><strong>Websites:</strong> use the same Vault-backed bearer, API-key, basic, or OAuth client-credentials options when a page is not anonymous.</li>
+        <li><strong>Video or audio:</strong> paste an existing transcript, fetch VTT/SRT/text/JSON/XML, call a URL-capable transcription service, or use OpenWebUI speech-to-text for a direct media file.</li>
+        <li><strong>OpenWebUI extraction:</strong> add a task-specific prompt and choose text or JSON output. The raw source remains immutable while the extracted result feeds concepts, observations, summaries, and findings.</li>
+      </ul>
+      <h3>Task lifecycle</h3>
+      <ul>
+        <li><strong>Edit:</strong> change the name, query, source configuration, credential reference, or schedule.</li>
+        <li><strong>Pause or activate:</strong> stop future scheduled work without losing history.</li>
+        <li><strong>Run now:</strong> queue one immediate run for an active task.</li>
+        <li><strong>Delete:</strong> remove the task only after exact-name confirmation; collected artifacts and evidence remain available.</li>
+      </ul>
+      <div className="walkthrough-callout"><strong>Scheduling</strong><span>Use Manual while validating relevance, Interval for simple recurring work, and Cron only when an exact calendar schedule matters.</span></div>
+    </>,
+  },
+  {
+    eyebrow: "Step 4 · Run",
     title: "Run the task and verify collection",
     summary: "Do not judge the idea yet. First prove that the task collected and processed the material you intended.",
     icon: "pulse",
@@ -112,7 +147,28 @@ const steps: WalkthroughStep[] = [
     </>,
   },
   {
-    eyebrow: "Step 4 · Verify",
+    eyebrow: "Step 5 · Monitor",
+    title: "Turn a proven search into continuous scanning",
+    summary: "Continuous programs revisit useful sources under explicit frequency, link-depth, and page budgets.",
+    icon: "watch",
+    view: "programs",
+    actionLabel: "Open continuous scanning",
+    body: <>
+      <p>Create a continuous program only after a smaller task has shown that its source and query produce relevant material. Programs create scheduled tasks, preserve a durable frontier of discovered URLs, and revisit sources until paused or stopped.</p>
+      <h3>Keep the program bounded</h3>
+      <ul>
+        <li><strong>Seed terms and URLs:</strong> begin with a narrow topic or known site rather than an entire market.</li>
+        <li><strong>Sources:</strong> choose only the connectors needed for this program.</li>
+        <li><strong>Scan interval:</strong> match how quickly the source changes; faster is not automatically better.</li>
+        <li><strong>Link depth and page budget:</strong> control how far public-web discovery may expand during each cycle.</li>
+        <li><strong>Start immediately:</strong> leave it off to create a draft whose scheduled tasks stay paused until reviewed.</li>
+      </ul>
+      <p>Use <strong>View crawl activity</strong> to inspect paginated URLs, pending and indexed counts, retry attempts, failures, and next visits. Resume, pause, or stop the program from its card.</p>
+      <div className="walkthrough-check"><Icon name="check"/><span>A continuous program is ready only when you can state its source boundary, cadence, depth, and maximum work per cycle.</span></div>
+    </>,
+  },
+  {
+    eyebrow: "Step 6 · Verify",
     title: "Inspect evidence and extracted signals",
     summary: "Confirm that captured sources are relevant before relying on concepts, observations, findings, or answers.",
     icon: "report",
@@ -133,7 +189,7 @@ const steps: WalkthroughStep[] = [
     </>,
   },
   {
-    eyebrow: "Step 5 · Tune",
+    eyebrow: "Step 7 · Tune",
     title: "Configure the rules that promote findings",
     summary: "Rules decide when observations become an interesting, scored opportunity instead of remaining isolated signals.",
     icon: "more",
@@ -158,7 +214,7 @@ const steps: WalkthroughStep[] = [
     </>,
   },
   {
-    eyebrow: "Step 6 · Discover",
+    eyebrow: "Step 8 · Discover",
     title: "Review findings and follow the evidence",
     summary: "A finding is a candidate worth investigating—not an automatic product decision.",
     icon: "spark",
@@ -178,7 +234,28 @@ const steps: WalkthroughStep[] = [
     </>,
   },
   {
-    eyebrow: "Step 7 · Ask",
+    eyebrow: "Step 9 · Investigate",
+    title: "Expand a result with a bounded investigation",
+    summary: "Investigation recipes generate traceable child tasks for deeper research around a finding, observation, artifact, entity, or topic.",
+    icon: "search",
+    view: "investigations",
+    actionLabel: "Open investigations",
+    body: <>
+      <p>Start from <strong>Investigate opportunity</strong>, an artifact's <strong>Investigate</strong> action, an observation, or <strong>New investigation</strong>. Starting from an existing result preserves the strongest lineage because the target ID and source URL are carried into the plan.</p>
+      <h3>Configure the plan</h3>
+      <ul>
+        <li><strong>Research recipe:</strong> selects reusable steps such as similar products, reviews, pricing, complaints, strengths, or public discussion.</li>
+        <li><strong>Target type and name:</strong> state what the recipe is researching and preserve the link to its originating record.</li>
+        <li><strong>Target URL:</strong> anchor the investigation to a known public source when one exists.</li>
+        <li><strong>Maximum depth:</strong> zero stays on this target; one permits one child level; deeper values allow recursive expansion and should be used carefully.</li>
+        <li><strong>Run immediately:</strong> turn it off to inspect the generated plan before its child tasks contact external sources.</li>
+      </ul>
+      <p>The Investigations page shows every generated step, source type, run state, artifact count, error, depth, and parent relationship. Planned child tasks can be activated from Collection tasks.</p>
+      <div className="walkthrough-callout"><strong>Use investigations to test a finding</strong><span>Look for independent confirmation, alternatives, contradictory evidence, pricing, and whether the pain exists beyond the original source.</span></div>
+    </>,
+  },
+  {
+    eyebrow: "Step 10 · Ask",
     title: "Ask focused questions of the collected evidence",
     summary: "Research Answers synthesizes the project’s evidence; it is not a general-purpose web search or unsupported brainstorming tool.",
     icon: "report",
@@ -200,7 +277,26 @@ const steps: WalkthroughStep[] = [
     </>,
   },
   {
-    eyebrow: "Step 8 · Repeat",
+    eyebrow: "Step 11 · Personalize",
+    title: "Set preferences and understand safe cleanup",
+    summary: "The profile-menu Preferences page controls guide visibility and readable type; destructive actions require explicit confirmation.",
+    icon: "more",
+    view: "settings",
+    actionLabel: "Open preferences",
+    body: <>
+      <p>Open Preferences from the profile menu. Interface, research-content, and dialog font sizes are independent so dense evidence can be enlarged without making every navigation control oversized.</p>
+      <ul>
+        <li><strong>Guided setup:</strong> hide it permanently when finished and restore it from Preferences later.</li>
+        <li><strong>Project deletion:</strong> shows the impact first and requires an exact project-name match. It removes project database records but retains explicitly identified external objects.</li>
+        <li><strong>Task deletion:</strong> removes the task definition and schedule while retaining already collected artifacts and evidence.</li>
+        <li><strong>Program stop:</strong> ends future continuous scans without silently removing prior research.</li>
+        <li><strong>Pagination:</strong> use older-result pages and crawl-activity pages instead of loading an entire history at once.</li>
+      </ul>
+      <div className="walkthrough-check"><Icon name="check"/><span>Use pause or draft states when you may resume work. Use deletion only when the impact dialog matches what you intend to remove.</span></div>
+    </>,
+  },
+  {
+    eyebrow: "Step 12 · Repeat",
     title: "Run, refine, and expand until the signal is useful",
     summary: "The normal outcome of an early run is a better next task—not necessarily an immediate finding.",
     icon: "watch",
