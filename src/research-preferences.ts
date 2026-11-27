@@ -24,11 +24,14 @@ export function parseResearchPreferences(value: unknown): ResearchPreferences | 
   if (typeof value !== "string") return null;
   try {
     const parsed = JSON.parse(value) as Partial<ResearchPreferences>;
-    if (parsed.version !== 1 || typeof parsed.guidedSetupEnabled !== "boolean") return null;
-    if (!fontSizes.has(parsed.interfaceFontSize as ResearchFontSize)) return null;
-    if (!fontSizes.has(parsed.contentFontSize as ResearchFontSize)) return null;
-    if (!fontSizes.has(parsed.dialogFontSize as ResearchFontSize)) return null;
-    return parsed as ResearchPreferences;
+    if ((parsed.version !== undefined && parsed.version !== 1) || typeof parsed.guidedSetupEnabled !== "boolean") return null;
+    return {
+      version: 1,
+      guidedSetupEnabled: parsed.guidedSetupEnabled,
+      interfaceFontSize: fontSizes.has(parsed.interfaceFontSize as ResearchFontSize) ? parsed.interfaceFontSize as ResearchFontSize : defaultResearchPreferences.interfaceFontSize,
+      contentFontSize: fontSizes.has(parsed.contentFontSize as ResearchFontSize) ? parsed.contentFontSize as ResearchFontSize : defaultResearchPreferences.contentFontSize,
+      dialogFontSize: fontSizes.has(parsed.dialogFontSize as ResearchFontSize) ? parsed.dialogFontSize as ResearchFontSize : defaultResearchPreferences.dialogFontSize,
+    };
   } catch {
     return null;
   }

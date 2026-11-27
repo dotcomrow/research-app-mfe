@@ -127,7 +127,11 @@ function optionsFor(runtime: ShellRuntimeV1, props: JsonObject): ResearchAppOpti
       async readPreferences() {
         const result = await runtime.services.storage.get<string>("research:preferences");
         if (!result.ok) throw new Error(`Unable to read Research preferences: ${result.error.message}`);
-        return parseResearchPreferences(result.value?.value);
+        const raw = result.value?.value;
+        if (raw === undefined || raw === null) return null;
+        const preferences = parseResearchPreferences(raw);
+        if (!preferences) throw new Error("Unable to read Research preferences: the saved value is invalid.");
+        return preferences;
       },
       async writePreferences(value) {
         const result = await runtime.services.storage.set("research:preferences", JSON.stringify(value), { sensitivity: "private" });

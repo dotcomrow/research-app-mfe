@@ -120,6 +120,10 @@ type PendingQuestion = {
   projectId: string;
 };
 
+type PreferenceLoadResult =
+  | { ok: true; value: ResearchPreferences | null }
+  | { ok: false; error: unknown };
+
 const navigation: Array<[ResearchView, string, IconName]> = [
   ["overview", "Overview", "overview"],
   ["projects", "Research projects", "folder"],
@@ -441,13 +445,21 @@ export function LiveResearchApp({
     setLoading(true);
     setError("");
     try {
-      const [available, storedWalkthrough, storedGuidedSetup, storedPreferences] = await Promise.all([
+      const preferenceRequest: Promise<PreferenceLoadResult> = selectionStore?.readPreferences
+        ? selectionStore.readPreferences()
+          .then((value) => ({ ok: true as const, value }))
+          .catch((error: unknown) => ({ ok: false as const, error }))
+        : Promise.resolve({ ok: true as const, value: null });
+      const [available, storedWalkthrough, storedGuidedSetup, preferenceResult] = await Promise.all([
         api.listWorkspaces(),
         selectionStore?.readWalkthroughProgress?.().catch(() => null) ?? Promise.resolve(null),
         selectionStore?.readGuidedSetupProgress?.().catch(() => null) ?? Promise.resolve(null),
-        selectionStore?.readPreferences?.().catch(() => null) ?? Promise.resolve(null),
+        preferenceRequest,
       ]);
-      const nextPreferences = storedPreferences ?? defaultResearchPreferences;
+      const nextPreferences = preferenceResult.ok
+        ? preferenceResult.value ?? defaultResearchPreferences
+        : { ...defaultResearchPreferences, guidedSetupEnabled: false };
+      if (!preferenceResult.ok) setError(messageOf(preferenceResult.error));
       setResearchPreferences(nextPreferences);
       const nextWalkthrough = storedWalkthrough?.version === RESEARCH_WALKTHROUGH_VERSION ? {
         ...storedWalkthrough,

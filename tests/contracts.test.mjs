@@ -142,6 +142,7 @@ test("research preferences persist guide visibility and readable font sizes", as
   assert.match(moduleSource, /runtime\.services\.storage\.get<string>\("research:preferences"\)/);
   assert.match(moduleSource, /runtime\.services\.storage\.set\("research:preferences"/);
   assert.match(moduleSource, /Unable to save Research preferences/);
+  assert.match(moduleSource, /the saved value is invalid/);
   assert.match(navigationSource, /"settings"/);
   assert.match(preferencesSource, /USER_PREFERENCES_OPEN_EVENT\s*=\s*"suncoast:user-preferences:open"/);
   assert.match(preferencesSource, /guidedSetupEnabled:\s*boolean/);
@@ -156,6 +157,8 @@ test("research preferences persist guide visibility and readable font sizes", as
   assert.match(liveAppSource, /data-interface-font-size={researchPreferences\.interfaceFontSize}/);
   assert.match(liveAppSource, /data-content-font-size={researchPreferences\.contentFontSize}/);
   assert.match(liveAppSource, /data-dialog-font-size={researchPreferences\.dialogFontSize}/);
+  assert.doesNotMatch(liveAppSource, /readPreferences\?\.\(\)\.catch\(\(\) => null\)/);
+  assert.match(liveAppSource, /defaultResearchPreferences, guidedSetupEnabled: false/);
   assert.match(styles, /data-interface-font-size="extra-large"/);
   assert.match(styles, /\.button\.compact\s*\{/);
   assert.match(styles, /data-interface-font-size="extra-large"[^\n]*\.text-link/);
