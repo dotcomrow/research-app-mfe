@@ -24,6 +24,18 @@ import type {
 } from "./research-api";
 import type { ResearchNavigationStore } from "./research-navigation";
 import {
+  defaultGuidedSetupProgress,
+  GUIDED_PROJECT,
+  GUIDED_QUESTION,
+  GUIDED_RULE,
+  GUIDED_SETUP_VERSION,
+  GUIDED_TASK,
+  GuidedFormHint,
+  GuidedSetupPanel,
+  type GuidedSetupProgress,
+  type GuidedSetupStage,
+} from "./guided-research-setup";
+import {
   RESEARCH_WALKTHROUGH_STEP_COUNT,
   RESEARCH_WALKTHROUGH_VERSION,
   ResearchWalkthrough,
@@ -39,6 +51,8 @@ export type ResearchSelectionStore = {
   writeProjectId(value: string): Promise<void>;
   readWalkthroughProgress?(): Promise<ResearchWalkthroughProgress | null>;
   writeWalkthroughProgress?(value: ResearchWalkthroughProgress): Promise<void>;
+  readGuidedSetupProgress?(): Promise<GuidedSetupProgress | null>;
+  writeGuidedSetupProgress?(value: GuidedSetupProgress): Promise<void>;
 };
 
 type LiveResearchAppProps = {
@@ -126,6 +140,15 @@ function toKey(value: string): string {
 function numeric(value: number | string | null | undefined): number {
   const parsed = Number(value ?? 0);
   return Number.isFinite(parsed) ? parsed : 0;
+}
+
+function sameJson(left: unknown, right: unknown): boolean {
+  const canonical = (value: unknown): unknown => {
+    if (Array.isArray(value)) return value.map(canonical);
+    if (value && typeof value === "object") return Object.fromEntries(Object.entries(value as Record<string, unknown>).sort(([a], [b]) => a.localeCompare(b)).map(([key, item]) => [key, canonical(item)]));
+    return value;
+  };
+  return JSON.stringify(canonical(left)) === JSON.stringify(canonical(right));
 }
 
 function formatCount(value: number | string | null | undefined): string {
@@ -219,6 +242,7 @@ export function LiveResearchApp({
   const [walkthroughOpen, setWalkthroughOpen] = useState(false);
   const [walkthroughLoaded, setWalkthroughLoaded] = useState(false);
   const [walkthroughProgress, setWalkthroughProgress] = useState<ResearchWalkthroughProgress>(defaultWalkthroughProgress);
+  const [guidedSetup, setGuidedSetup] = useState<GuidedSetupProgress>(defaultGuidedSetupProgress);
   const [localToasts, setLocalToasts] = useState<string[]>([]);
 
   const modalOpen = Boolean(
@@ -254,6 +278,19 @@ export function LiveResearchApp({
   const saveWalkthroughProgress = (next: ResearchWalkthroughProgress) => {
     setWalkthroughProgress(next);
     void selectionStore?.writeWalkthroughProgress?.(next).catch(() => undefined);
+  };
+
+  const saveGuidedSetup = (next: GuidedSetupProgress) => {
+    setGuidedSetup(next);
+    void selectionStore?.writeGuidedSetupProgress?.(next).catch(() => undefined);
+  };
+
+  const advanceGuidedSetup = (stage: GuidedSetupStage, values: Partial<GuidedSetupProgress> = {}) => {
+    setGuidedSetup((current) => {
+      const next = { ...current, ...values, version: GUIDED_SETUP_VERSION, active: true, stage };
+      void selectionStore?.writeGuidedSetupProgress?.(next).catch(() => undefined);
+      return next;
+    });
   };
 
   const openWalkthrough = () => {
@@ -360,15 +397,18 @@ export function LiveResearchApp({
     setLoading(true);
     setError("");
     try {
-      const [available, storedWalkthrough] = await Promise.all([
+      const [available, storedWalkthrough, storedGuidedSetup] = await Promise.all([
         api.listWorkspaces(),
         selectionStore?.readWalkthroughProgress?.().catch(() => null) ?? Promise.resolve(null),
+        selectionStore?.readGuidedSetupProgress?.().catch(() => null) ?? Promise.resolve(null),
       ]);
       const nextWalkthrough = storedWalkthrough?.version === RESEARCH_WALKTHROUGH_VERSION ? {
         ...storedWalkthrough,
         step: Math.min(Math.max(storedWalkthrough.step, 0), RESEARCH_WALKTHROUGH_STEP_COUNT - 1),
       } : defaultWalkthroughProgress;
       setWalkthroughProgress(nextWalkthrough);
+      const nextGuidedSetup = storedGuidedSetup?.version === GUIDED_SETUP_VERSION ? storedGuidedSetup : defaultGuidedSetupProgress;
+      setGuidedSetup(nextGuidedSetup);
       setWalkthroughLoaded(true);
       setWorkspaces(available);
       if (available.length === 0) {
@@ -384,8 +424,10 @@ export function LiveResearchApp({
         selectionStore?.readWorkspaceId() ?? Promise.resolve(null),
         selectionStore?.readProjectId() ?? Promise.resolve(null),
       ]);
-      const workspace = available.find((item) => item.id === storedWorkspace) ?? available[0]!;
-      await loadWorkspace(workspace.id, storedProject);
+      const workspace = available.find((item) => item.id === nextGuidedSetup.workspaceId)
+        ?? available.find((item) => item.id === storedWorkspace)
+        ?? available[0]!;
+      await loadWorkspace(workspace.id, nextGuidedSetup.projectId ?? storedProject);
     } catch (caught) {
       setError(messageOf(caught));
       setWalkthroughLoaded(true);
@@ -489,6 +531,95 @@ export function LiveResearchApp({
       if (pollTimer !== undefined) window.clearTimeout(pollTimer);
     };
   }, [pendingQuestion?.questionId]);
+
+  useEffect(() => {
+    if (!guidedSetup.active || guidedSetup.stage !== "evidence" || !guidedSetup.workspaceId || !guidedSetup.projectId) return;
+    let cancelled = false;
+    let timer: number | undefined;
+    const poll = async () => {
+      try {
+        const [artifacts, runs, concepts, observations] = await Promise.all([
+          api.listArtifacts(guidedSetup.workspaceId!, guidedSetup.projectId!, 20, 0),
+          api.listRuns(guidedSetup.workspaceId!, guidedSetup.projectId!, 20, 0),
+          api.listConcepts(guidedSetup.workspaceId!, guidedSetup.projectId!, 20, 0),
+          api.listObservations(guidedSetup.workspaceId!, guidedSetup.projectId!, 50, 0),
+        ]);
+        if (cancelled) return;
+        setLive((current) => ({ ...current, artifacts: artifacts.items, runs: runs.items, concepts: concepts.items, observations: observations.items }));
+        const run = runs.items.find((item) => !guidedSetup.taskId || item.task_id === guidedSetup.taskId);
+        const processed = artifacts.items.find((item) => item.processing_status && !["queued", "running", "processing", "pending", "failed"].includes(item.processing_status.toLowerCase()) && !item.processing_error && Boolean(item.summary_text?.trim()) && item.analysis_result !== null && item.analysis_result !== undefined);
+        const hasComplaint = observations.items.some((item) => item.observation_type === "complaint" && item.evidence_count > 0);
+        const hasFeatureRequest = observations.items.some((item) => item.observation_type === "feature-request" && item.evidence_count > 0);
+        if (run?.status === "failed") {
+          setError(run.error_summary || "The guided collection task failed.");
+          return;
+        }
+        const processingFailure = artifacts.items.find((item) => item.processing_error || item.processing_status?.toLowerCase() === "failed");
+        if (processingFailure) {
+          setError(processingFailure.processing_error || "The guided artifact failed during analysis.");
+          return;
+        }
+        if (run?.status === "succeeded" && run.records_seen > 0 && run.artifacts_created > 0 && processed && concepts.items.length > 0 && hasComplaint && hasFeatureRequest) {
+          setError("");
+          advanceGuidedSetup("review-evidence");
+          notify("Guided evidence is ready to review");
+          return;
+        }
+        if (run?.status === "succeeded" && processed) {
+          const missing = [run.records_seen < 1 ? "source records" : "", run.artifacts_created < 1 ? "created artifact" : "", concepts.items.length === 0 ? "concepts" : "", !hasComplaint ? "complaint observation" : "", !hasFeatureRequest ? "feature-request observation" : ""].filter(Boolean);
+          if (missing.length > 0) setError(`The guided artifact finished processing but is incomplete: missing ${missing.join(", ")}.`);
+        }
+      } catch (caught) {
+        if (!cancelled) setError(messageOf(caught));
+      }
+      if (!cancelled) timer = window.setTimeout(() => void poll(), 2200);
+    };
+    void poll();
+    return () => { cancelled = true; if (timer !== undefined) window.clearTimeout(timer); };
+  }, [guidedSetup.active, guidedSetup.stage, guidedSetup.workspaceId, guidedSetup.projectId, guidedSetup.taskId]);
+
+  useEffect(() => {
+    if (!guidedSetup.active || guidedSetup.stage !== "finding" || !guidedSetup.workspaceId || !guidedSetup.projectId) return;
+    let cancelled = false;
+    let timer: number | undefined;
+    const poll = async () => {
+      try {
+        const opportunities = await api.listOpportunities(guidedSetup.workspaceId!, guidedSetup.projectId!, 20, 0);
+        if (cancelled) return;
+        setLive((current) => ({ ...current, opportunities: opportunities.items }));
+        const candidate = opportunities.items.find((item) => item.title.trim().length > 0 && item.evidence_count > 0);
+        if (candidate) {
+          const detail = await api.getOpportunity(guidedSetup.workspaceId!, guidedSetup.projectId!, candidate.id);
+          if (cancelled) return;
+          if (detail.evidence.length === 0) {
+            setError("The guided finding was created, but its supporting evidence links are incomplete.");
+          } else {
+            setError("");
+            advanceGuidedSetup("review-finding", { findingId: detail.id });
+            notify("The guided finding and its evidence are ready to review");
+            return;
+          }
+        }
+      } catch (caught) {
+        if (!cancelled) setError(messageOf(caught));
+      }
+      if (!cancelled) timer = window.setTimeout(() => void poll(), 2400);
+    };
+    void poll();
+    return () => { cancelled = true; if (timer !== undefined) window.clearTimeout(timer); };
+  }, [guidedSetup.active, guidedSetup.stage, guidedSetup.workspaceId, guidedSetup.projectId]);
+
+  useEffect(() => {
+    if (!guidedSetup.active || guidedSetup.stage !== "answer" || !guidedSetup.questionId) return;
+    if (answer?.question.id !== guidedSetup.questionId || answer.question.status.toLowerCase() !== "answered") return;
+    if (!answer.answer?.answer_text.trim() || answer.citations.length === 0) {
+      setError("The guided question was answered, but the saved answer or its evidence citations are incomplete.");
+      return;
+    }
+    setError("");
+    saveGuidedSetup({ ...guidedSetup, active: true, stage: "complete", completed: true });
+    notify("Guided research setup completed");
+  }, [answer?.question.id, answer?.question.status, guidedSetup.active, guidedSetup.stage, guidedSetup.questionId]);
 
   const chooseProject = async (nextProjectId: string) => {
     setProjectId(nextProjectId);
@@ -626,6 +757,9 @@ export function LiveResearchApp({
         workspaceId,
         projectId: selectedProject.id,
       });
+      if (guidedSetup.active && guidedSetup.stage === "question" && guidedSetup.projectId === selectedProject.id) {
+        advanceGuidedSetup("answer", { questionId: queued.questionId });
+      }
       notify("Research question queued");
     } catch (caught) {
       setError(messageOf(caught));
@@ -694,6 +828,28 @@ export function LiveResearchApp({
     } catch (caught) { setError(messageOf(caught)); } finally { endOperation(); }
   };
 
+  const reevaluateEvidence = async () => {
+    if (!selectedProject) return;
+    beginOperation("Queuing evidence for re-evaluation");
+    setError("");
+    try {
+      const result = await api.reevaluateProjectPolicy(workspaceId, selectedProject.id);
+      notify(`${result.artifactsQueued} analyzed artifacts queued for re-evaluation`);
+      if (guidedSetup.active && guidedSetup.stage === "reevaluate" && guidedSetup.projectId === selectedProject.id) {
+        if (!result.batchId || result.artifactsQueued < 1 || result.queueErrors.length > 0) {
+          setError(result.queueErrors.length > 0 ? `The guided re-evaluation could not queue every artifact: ${result.queueErrors.join(" · ")}` : "The guided re-evaluation did not queue the expected analyzed artifact.");
+          return;
+        }
+        advanceGuidedSetup("finding");
+      }
+      window.setTimeout(() => void refreshProject().catch(() => undefined), 5000);
+    } catch (caught) {
+      setError(messageOf(caught));
+    } finally {
+      endOperation();
+    }
+  };
+
   const changeView = (nextView: ResearchView) => {
     if (nextView === viewRef.current) {
       setSidebarOpen(false);
@@ -740,6 +896,70 @@ export function LiveResearchApp({
     notify("Research guide completed");
   };
 
+  const startGuidedSetup = () => {
+    if (!guidedSetup.completed && !guidedSetup.active && (Boolean(guidedSetup.workspaceId) || guidedSetup.stage !== "workspace")) {
+      saveGuidedSetup({ ...guidedSetup, active: true });
+      setWalkthroughOpen(false);
+      if (guidedSetup.stage === "workspace") setWorkspaceDialog(true);
+      else if (guidedSetup.stage === "project") changeView("projects");
+      else if (guidedSetup.stage === "task" || guidedSetup.stage === "evidence") changeView("sources");
+      else if (guidedSetup.stage === "review-evidence") changeView("signals");
+      else if (guidedSetup.stage === "rule" || guidedSetup.stage === "reevaluate") changeView("preferences");
+      else if (guidedSetup.stage === "finding" || guidedSetup.stage === "review-finding") changeView("opportunities");
+      else if (guidedSetup.stage === "question" || guidedSetup.stage === "answer") changeView("reports");
+      return;
+    }
+    const stage: GuidedSetupStage = workspaceId ? "project" : "workspace";
+    const next: GuidedSetupProgress = {
+      ...defaultGuidedSetupProgress,
+      active: true,
+      stage,
+      workspaceId: workspaceId || undefined,
+    };
+    saveGuidedSetup(next);
+    saveWalkthroughProgress({ ...walkthroughProgress, dismissed: true });
+    setWalkthroughOpen(false);
+    if (workspaceId) {
+      changeView("projects");
+    } else {
+      setWorkspaceDialog(true);
+    }
+  };
+
+  const pauseGuidedSetup = () => {
+    saveGuidedSetup({ ...guidedSetup, active: false });
+    notify("Guided setup paused. Resume it from Research guide.");
+  };
+
+  const guidedSetupAction = () => {
+    if (guidedSetup.stage === "workspace") {
+      setWorkspaceDialog(true);
+    } else if (guidedSetup.stage === "project") {
+      changeView("projects");
+      setProjectDialog(true);
+    } else if (guidedSetup.stage === "task") {
+      changeView("sources");
+      setTaskDialog(true);
+    } else if (guidedSetup.stage === "review-evidence") {
+      changeView("signals");
+      advanceGuidedSetup("rule");
+    } else if (guidedSetup.stage === "rule") {
+      changeView("preferences");
+      setRuleEditor("new");
+    } else if (guidedSetup.stage === "reevaluate") {
+      void reevaluateEvidence();
+    } else if (guidedSetup.stage === "review-finding") {
+      changeView("opportunities");
+      const findingId = guidedSetup.findingId ?? live.opportunities[0]?.id;
+      if (findingId) void openOpportunity(findingId);
+      advanceGuidedSetup("question");
+    } else if (guidedSetup.stage === "question") {
+      changeView("reports");
+    } else if (guidedSetup.stage === "complete") {
+      changeView("overview");
+    }
+  };
+
   const openWalkthroughView = (nextView: ResearchView) => {
     setWalkthroughOpen(false);
     if (!walkthroughProgress.completed) saveWalkthroughProgress({ ...walkthroughProgress, dismissed: true });
@@ -776,7 +996,7 @@ export function LiveResearchApp({
         </div>
         <nav className="nav-stack" aria-label="Primary navigation">
           {navigation.map(([key, label, icon]) => <button className={`nav-item ${view === key ? "active" : ""}`} onClick={() => changeView(key)} key={key}><Icon name={icon}/><span>{label}</span>{key === "sources" && numeric(selectedProject?.task_count) > 0 ? <b>{formatCount(selectedProject?.task_count)}</b> : key === "signals" && numeric(selectedProject?.artifact_count) > 0 ? <i>{formatCount(selectedProject?.artifact_count)}</i> : null}</button>)}
-          <button className="nav-item guide-nav-item" onClick={openWalkthrough}><Icon name="report"/><span>Research guide</span>{!walkthroughProgress.completed ? <i>{walkthroughProgress.step + 1}/{RESEARCH_WALKTHROUGH_STEP_COUNT}</i> : <Icon name="check"/>}</button>
+          <button className="nav-item guide-nav-item" onClick={openWalkthrough}><Icon name="report"/><span>Research help</span>{guidedSetup.completed || walkthroughProgress.completed ? <Icon name="check"/> : <i>{guidedSetup.stage === "workspace" ? "Guide" : "Resume"}</i>}</button>
         </nav>
         <div className="sidebar-actions">
           <button className="button primary sidebar-new-research" onClick={() => { setSidebarOpen(false); selectedProject ? setTaskDialog(true) : openProjectCreation(); }}><Icon name="plus"/>{selectedProject ? "New task" : "New project"}</button>
@@ -801,41 +1021,47 @@ export function LiveResearchApp({
           {selectedProject && view === "signals" ? <Evidence artifacts={live.artifacts} concepts={live.concepts} onInvestigate={(artifact) => openInvestigation({ targetKind: "artifact", targetId: artifact.id, targetName: artifact.title || "Collected source", targetUri: artifact.canonical_url || undefined, parentInvestigationId: artifact.investigation_id || undefined })}/> : null}
           {selectedProject && view === "opportunities" ? <Findings opportunities={live.opportunities} observations={live.observations} onInvestigateFinding={(item) => void openOpportunity(item.id)} onInvestigateObservation={(item) => openInvestigation({ targetKind: "observation", targetId: item.id, targetName: item.entity_name || item.label || item.observation_type, targetUri: item.canonical_url || undefined })}/> : null}
           {selectedProject && view === "investigations" ? <Investigations investigations={live.investigations} onCreate={() => openInvestigation()}/> : null}
-          {selectedProject && view === "reports" ? <Answers questions={live.questions} active={answer} pending={pendingQuestion} loadingQuestion={loadingQuestion} busy={busy} onAsk={(question) => void ask(question)} onOpen={(id) => void openQuestion(id)}/> : null}
-          {selectedProject && view === "preferences" ? <PolicyRules rules={live.policyRules} canManage={canManageProjects} busy={busy} onCreate={() => setRuleEditor("new")} onReevaluate={async () => { beginOperation("Queuing evidence for re-evaluation"); setError(""); try { const result = await api.reevaluateProjectPolicy(workspaceId, selectedProject.id); notify(`${result.artifactsQueued} analyzed artifacts queued for re-evaluation`); window.setTimeout(() => void refreshProject().catch(() => undefined), 5000); } catch (caught) { setError(messageOf(caught)); } finally { endOperation(); } }} onEdit={(rule) => setRuleEditor(rule)} onToggle={async (rule) => { beginOperation(`${rule.status === "active" ? "Disabling" : "Enabling"} ${rule.name}`); setError(""); try { await api.updateProjectPolicyRule(workspaceId, selectedProject.id, rule.id, { expectedVersion: rule.version, status: rule.status === "active" ? "disabled" : "active" }); await refreshProject(); notify(`${rule.name} ${rule.status === "active" ? "disabled" : "enabled"}`); } catch (caught) { setError(messageOf(caught)); } finally { endOperation(); } }} onDelete={async (rule) => { beginOperation(`Deleting ${rule.name}`); setError(""); try { await api.deleteProjectPolicyRule(workspaceId, selectedProject.id, rule.id, rule.version); await refreshProject(); notify(`${rule.name} deleted`); } catch (caught) { setError(messageOf(caught)); } finally { endOperation(); } }}/> : null}
+          {selectedProject && view === "reports" ? <Answers questions={live.questions} active={answer} pending={pendingQuestion} loadingQuestion={loadingQuestion} busy={busy} guidedQuestion={guidedSetup.active && guidedSetup.stage === "question" && guidedSetup.projectId === selectedProject.id ? GUIDED_QUESTION : undefined} onAsk={(question) => void ask(question)} onOpen={(id) => void openQuestion(id)}/> : null}
+          {selectedProject && view === "preferences" ? <PolicyRules rules={live.policyRules} canManage={canManageProjects} busy={busy} onCreate={() => setRuleEditor("new")} onReevaluate={() => void reevaluateEvidence()} onEdit={(rule) => setRuleEditor(rule)} onToggle={async (rule) => { beginOperation(`${rule.status === "active" ? "Disabling" : "Enabling"} ${rule.name}`); setError(""); try { await api.updateProjectPolicyRule(workspaceId, selectedProject.id, rule.id, { expectedVersion: rule.version, status: rule.status === "active" ? "disabled" : "active" }); await refreshProject(); notify(`${rule.name} ${rule.status === "active" ? "disabled" : "enabled"}`); } catch (caught) { setError(messageOf(caught)); } finally { endOperation(); } }} onDelete={async (rule) => { beginOperation(`Deleting ${rule.name}`); setError(""); try { await api.deleteProjectPolicyRule(workspaceId, selectedProject.id, rule.id, rule.version); await refreshProject(); notify(`${rule.name} deleted`); } catch (caught) { setError(messageOf(caught)); } finally { endOperation(); } }}/> : null}
           {selectedProject && ["sources", "signals", "opportunities", "reports"].includes(view) ? <PaginationControls pagination={pagination} loading={loading} onPage={changePage}/> : null}
         </section>
       </main>
     </div>
 
     <ModalLayer active={modalOpen} dismissible={modalDismissible} onClose={closeActiveModal}>
-    {workspaceDialog && <WorkspaceDialog busy={busy} onSubmit={async (name) => {
+    {workspaceDialog && <WorkspaceDialog busy={busy} guided={guidedSetup.active && guidedSetup.stage === "workspace"} onSubmit={async (name) => {
       beginOperation("Creating the research workspace"); setError("");
       try {
         const workspace = await api.createWorkspace({ workspaceKey: `${toKey(name)}-${Date.now().toString(36).slice(-5)}`, name });
+        if (!workspace.id || workspace.name !== name || workspace.status !== "active") throw new Error("The workspace was returned with incomplete or unexpected data.");
         const next = await api.listWorkspaces();
         setWorkspaces(next);
         setWorkspaceDialog(false);
         await loadWorkspace(workspace.id);
+        if (guidedSetup.active && guidedSetup.stage === "workspace") advanceGuidedSetup("project", { workspaceId: workspace.id });
         setProjectDialog(true);
         notify("Workspace created");
       } catch (caught) { setError(messageOf(caught)); } finally { endOperation(); }
     }}/>}
-    {projectDialog && workspaceId && <ProjectDialog busy={busy} onClose={() => setProjectDialog(false)} onSubmit={async (input) => {
+    {projectDialog && workspaceId && <ProjectDialog busy={busy} guided={guidedSetup.active && guidedSetup.stage === "project"} onClose={() => setProjectDialog(false)} onSubmit={async (input) => {
       beginOperation("Creating the research project"); setError("");
       try {
         const project = await api.createProject(workspaceId, { ...input, projectKey: `${toKey(input.name)}-${Date.now().toString(36).slice(-5)}` });
+        if (!project.id || project.name !== input.name || (input.description ?? null) !== project.description || (input.researchQuestion ?? null) !== project.research_question) throw new Error("The project was created, but its saved scope does not match the values in the form.");
         const next = await api.listProjects(workspaceId);
         setProjects(next);
         setProjectDialog(false);
         await chooseProject(project.id);
+        if (guidedSetup.active && guidedSetup.stage === "project") advanceGuidedSetup("task", { workspaceId, projectId: project.id });
         setTaskDialog(true);
         notify("Project created");
       } catch (caught) { setError(messageOf(caught)); } finally { endOperation(); }
     }}/>}
-    {taskDialog && selectedProject && <TaskDialog sourceTypes={sourceTypes.filter((source) => source.connector_available)} busy={busy} onClose={() => setTaskDialog(false)} onSubmit={async (input) => {
+    {taskDialog && selectedProject && <TaskDialog sourceTypes={sourceTypes.filter((source) => source.connector_available)} busy={busy} guided={guidedSetup.active && guidedSetup.stage === "task" && guidedSetup.projectId === selectedProject.id} onClose={() => setTaskDialog(false)} onSubmit={async (input) => {
       beginOperation("Creating the collection task"); setError("");
       try {
+        const guidedTask = guidedSetup.active && guidedSetup.stage === "task" && guidedSetup.projectId === selectedProject.id;
+        if (guidedTask && (input.sourceTypeKey !== "manual-note" || input.value !== GUIDED_TASK.value || !input.runNow)) throw new Error("The guided task must use the supplied manual note and Run immediately so its expected evidence can be verified.");
         const suffix = Date.now().toString(36).slice(-6);
         const urls = input.value.split(/\r?\n/).map((value) => value.trim()).filter(Boolean);
         const manual = input.sourceTypeKey === "manual-note";
@@ -851,9 +1077,14 @@ export function LiveResearchApp({
           scheduleExpression: input.scheduleType === "manual" ? undefined : input.scheduleExpression,
           scheduleTimezone: Intl.DateTimeFormat().resolvedOptions().timeZone || "UTC",
         } as JsonObject);
+        if (!created.collectionSpec.id || created.collectionSpec.name !== input.name || created.connection.source_type_key !== input.sourceTypeKey || created.query.name !== input.name) throw new Error("The collection task was returned with incomplete or unexpected source, query, or schedule data.");
         setTaskDialog(false);
         await refreshProject();
         if (input.runNow) await api.runTask(workspaceId, selectedProject.id, created.collectionSpec.id);
+        if (guidedTask) {
+          advanceGuidedSetup("evidence", { taskId: created.collectionSpec.id });
+          changeView("sources");
+        }
         notify(input.runNow ? "Task created and queued" : "Task created");
         if (input.runNow) window.setTimeout(() => void refreshProject().catch(() => undefined), 2200);
       } catch (caught) { setError(messageOf(caught)); } finally { endOperation(); }
@@ -872,13 +1103,17 @@ export function LiveResearchApp({
     {ruleEditor && selectedProject && <PolicyRuleDialog
       rule={ruleEditor === "new" ? null : ruleEditor}
       busy={busy}
+      guided={guidedSetup.active && guidedSetup.stage === "rule" && guidedSetup.projectId === selectedProject.id}
       onClose={() => setRuleEditor(null)}
       onSubmit={async (input) => {
         beginOperation(ruleEditor === "new" ? "Creating the policy rule" : `Saving ${ruleEditor.name}`);
         setError("");
         try {
-          if (ruleEditor === "new") await api.createProjectPolicyRule(workspaceId, selectedProject.id, input as unknown as JsonObject);
-          else await api.updateProjectPolicyRule(workspaceId, selectedProject.id, ruleEditor.id, { ...input, expectedVersion: ruleEditor.version } as unknown as JsonObject);
+          if (ruleEditor === "new") {
+            const createdRule = await api.createProjectPolicyRule(workspaceId, selectedProject.id, input as unknown as JsonObject);
+            if (!createdRule.id || createdRule.project_id !== selectedProject.id || createdRule.name !== input.name || createdRule.status !== input.status || createdRule.sort_order !== input.sortOrder || !sameJson(createdRule.conditions, input.conditions) || !sameJson(createdRule.actions, input.actions)) throw new Error("The policy rule was created, but its saved conditions or actions do not match the values in the form.");
+            if (guidedSetup.active && guidedSetup.stage === "rule" && guidedSetup.projectId === selectedProject.id) advanceGuidedSetup("reevaluate", { ruleId: createdRule.id });
+          } else await api.updateProjectPolicyRule(workspaceId, selectedProject.id, ruleEditor.id, { ...input, expectedVersion: ruleEditor.version } as unknown as JsonObject);
           setRuleEditor(null);
           await refreshProject();
           notify(ruleEditor === "new" ? "Policy rule created" : "Policy rule updated");
@@ -910,10 +1145,12 @@ export function LiveResearchApp({
       onClose={closeWalkthrough}
       onComplete={completeWalkthrough}
       onOpenView={openWalkthroughView}
+      onStartGuidedSetup={startGuidedSetup}
     />}
     {operationMessage && <OperationStatus message={operationMessage}/>}
     </ModalLayer>
-    {walkthroughLoaded && !walkthroughProgress.completed && !modalOpen ? <button className="walkthrough-resume" onClick={openWalkthrough}><span><Icon name="report"/></span><strong>Research guide</strong><small>Step {walkthroughProgress.step + 1} of {RESEARCH_WALKTHROUGH_STEP_COUNT}</small></button> : null}
+    {guidedSetup.active && !modalOpen ? <GuidedSetupPanel stage={guidedSetup.stage} onAction={guidedSetupAction} onPause={pauseGuidedSetup} onRestart={startGuidedSetup}/> : null}
+    {walkthroughLoaded && !walkthroughProgress.completed && !guidedSetup.active && !modalOpen ? <button className="walkthrough-resume" onClick={openWalkthrough}><span><Icon name="report"/></span><strong>Research guide</strong><small>{guidedSetup.stage !== "workspace" ? "Resume hands-on setup" : `Step ${walkthroughProgress.step + 1} of ${RESEARCH_WALKTHROUGH_STEP_COUNT}`}</small></button> : null}
     <div className="toast-region" aria-live="polite">{localToasts.map((toast, index) => <div className="toast" key={`${toast}-${index}`}><Icon name="check"/><span>{toast}</span></div>)}</div>
   </div>;
 }
@@ -1059,22 +1296,22 @@ function PolicyRules({ rules, canManage, busy, onCreate, onReevaluate, onEdit, o
   return <><PageHead kicker="Project policy" title="Tune how evidence becomes an opportunity." description="These versioned rules are inserted into the Drools session with each evaluation. Existing analyzed evidence can be re-evaluated without recollecting any source." action={canManage ? <div className="page-head-actions"><button className="button subtle" disabled={busy || rules.length === 0} onClick={onReevaluate}><Icon name="pulse"/>Re-evaluate evidence</button><button className="button primary" disabled={busy} onClick={onCreate}><Icon name="plus"/>New rule</button></div> : undefined}/>{rules.length === 0 ? <div className="empty-state panel"><strong>No policy rules are available</strong>Project defaults appear after the policy-rule database migration has completed.</div> : <div className="policy-rule-list">{rules.map((rule) => <article className={`panel policy-rule-card ${rule.status === "disabled" ? "disabled" : ""}`} key={rule.id}><div className="panel-head"><div><div className="section-kicker">Version {rule.version} · order {rule.sort_order}</div><h2>{rule.name}</h2><p>{rule.description || conditionSummary(rule)}</p></div><Status value={rule.status}/></div><div className="policy-rule-body"><div><span>WHEN</span><strong>{conditionSummary(rule)}</strong></div><div><span>SCORE</span><strong>complaints × {rule.actions.complaint_weight} · requests × {rule.actions.feature_request_weight} · sources × {rule.actions.source_weight}</strong></div><div><span>CAP</span><strong>{rule.actions.maximum_score_contribution} points{rule.actions.promote_immediately ? " · immediate promotion" : ""}</strong></div></div>{canManage ? <div className="card-meta policy-rule-actions"><span>Reason: {rule.actions.reason}</span><span><button className="text-link" disabled={busy} onClick={() => onEdit(rule)}>Edit</button><button className="text-link" disabled={busy} onClick={() => onToggle(rule)}>{rule.status === "active" ? "Disable" : "Enable"}</button><button className="text-link danger-link" disabled={busy} onClick={() => onDelete(rule)}>Delete</button></span></div> : null}</article>)}</div>}</>;
 }
 
-function PolicyRuleDialog({ rule, busy, onClose, onSubmit }: { rule: ProjectPolicyRule | null; busy: boolean; onClose: () => void; onSubmit: (input: Record<string, unknown>) => void }) {
-  const [name, setName] = useState(rule?.name ?? "");
-  const [description, setDescription] = useState(rule?.description ?? "");
+function PolicyRuleDialog({ rule, busy, guided = false, onClose, onSubmit }: { rule: ProjectPolicyRule | null; busy: boolean; guided?: boolean; onClose: () => void; onSubmit: (input: Record<string, unknown>) => void }) {
+  const [name, setName] = useState(rule?.name ?? (guided ? GUIDED_RULE.name : ""));
+  const [description, setDescription] = useState(rule?.description ?? (guided ? GUIDED_RULE.description : ""));
   const [status, setStatus] = useState<"active" | "disabled">(rule?.status ?? "active");
   const [sortOrder, setSortOrder] = useState(rule?.sort_order ?? 400);
-  const [minimumComplaints, setMinimumComplaints] = useState(rule?.conditions.minimum_complaints ?? 0);
-  const [minimumFeatureRequests, setMinimumFeatureRequests] = useState(rule?.conditions.minimum_feature_requests ?? 0);
-  const [minimumSources, setMinimumSources] = useState(rule?.conditions.minimum_distinct_sources ?? 0);
+  const [minimumComplaints, setMinimumComplaints] = useState(rule?.conditions.minimum_complaints ?? (guided ? 1 : 0));
+  const [minimumFeatureRequests, setMinimumFeatureRequests] = useState(rule?.conditions.minimum_feature_requests ?? (guided ? 1 : 0));
+  const [minimumSources, setMinimumSources] = useState(rule?.conditions.minimum_distinct_sources ?? (guided ? 1 : 0));
   const [maximumRating, setMaximumRating] = useState(rule?.conditions.maximum_rating?.toString() ?? "");
-  const [complaintWeight, setComplaintWeight] = useState(rule?.actions.complaint_weight ?? 0);
-  const [featureWeight, setFeatureWeight] = useState(rule?.actions.feature_request_weight ?? 0);
-  const [sourceWeight, setSourceWeight] = useState(rule?.actions.source_weight ?? 0);
-  const [maximumContribution, setMaximumContribution] = useState(rule?.actions.maximum_score_contribution ?? 50);
-  const [priority, setPriority] = useState(rule?.actions.priority ?? 100);
-  const [revisitHours, setRevisitHours] = useState(rule?.actions.revisit_hours ?? 168);
-  const [promoteImmediately, setPromoteImmediately] = useState(rule?.actions.promote_immediately ?? false);
+  const [complaintWeight, setComplaintWeight] = useState(rule?.actions.complaint_weight ?? (guided ? 40 : 0));
+  const [featureWeight, setFeatureWeight] = useState(rule?.actions.feature_request_weight ?? (guided ? 30 : 0));
+  const [sourceWeight, setSourceWeight] = useState(rule?.actions.source_weight ?? (guided ? 20 : 0));
+  const [maximumContribution, setMaximumContribution] = useState(rule?.actions.maximum_score_contribution ?? (guided ? 100 : 50));
+  const [priority, setPriority] = useState(rule?.actions.priority ?? (guided ? 200 : 100));
+  const [revisitHours, setRevisitHours] = useState(rule?.actions.revisit_hours ?? (guided ? 24 : 168));
+  const [promoteImmediately, setPromoteImmediately] = useState(rule?.actions.promote_immediately ?? guided);
   const submit = (event: FormEvent) => {
     event.preventDefault();
     const trimmedName = name.trim();
@@ -1119,22 +1356,23 @@ function NumberField({ id, label, value, onChange }: { id: string; label: string
   return <div className="form-row"><label htmlFor={id}>{label}</label><input id={id} type="number" min={0} className="form-control" value={value} onChange={(event) => onChange(Number(event.target.value))}/></div>;
 }
 
-function Answers({ questions, active, pending, loadingQuestion, busy, onAsk, onOpen }: { questions: QuestionSummary[]; active: QuestionResult | null; pending: PendingQuestion | null; loadingQuestion: { id: string; text: string } | null; busy: boolean; onAsk: (question: string) => void; onOpen: (id: string) => void }) {
-  const [question, setQuestion] = useState("");
+function Answers({ questions, active, pending, loadingQuestion, busy, guidedQuestion, onAsk, onOpen }: { questions: QuestionSummary[]; active: QuestionResult | null; pending: PendingQuestion | null; loadingQuestion: { id: string; text: string } | null; busy: boolean; guidedQuestion?: string; onAsk: (question: string) => void; onOpen: (id: string) => void }) {
+  const [question, setQuestion] = useState(guidedQuestion ?? "");
+  useEffect(() => { if (guidedQuestion) setQuestion(guidedQuestion); }, [guidedQuestion]);
   const submit = (event: FormEvent) => { event.preventDefault(); const value = question.trim(); if (value) { onAsk(value); setQuestion(""); } };
   return <><PageHead kicker="Evidence-grounded research" title="Ask the collected evidence a focused question." description="Question and answer history comes from your user-owned OpenWebUI chats. Evidence citations are saved with each research chat; insufficient evidence produces an explicit limitation."/><div className="answer-layout"><section className="panel"><form className="question-form" onSubmit={submit}><label htmlFor="research-question-live">QUESTION</label><textarea id="research-question-live" className="form-control" value={question} onChange={(event) => setQuestion(event.target.value)} placeholder="What complaints and requested features recur most often?" required/><div className="form-actions"><button className="button primary" disabled={Boolean(pending) || busy || question.trim().length < 3}><Icon name="spark"/>{pending ? "Researching…" : "Ask evidence"}</button></div></form><div className="panel-head"><div><h2>OpenWebUI history</h2><p>Open a saved answer to inspect its evidence citations.</p></div></div><div className="question-list">{questions.length === 0 ? <div className="empty-state"><strong>No saved research chats yet</strong>Ask after collecting at least one artifact.</div> : questions.map((item) => <button className={`question-row ${loadingQuestion?.id === item.id ? "loading" : ""}`} disabled={busy} aria-busy={loadingQuestion?.id === item.id} onClick={() => onOpen(item.id)} key={item.id}><span><strong>{item.question_text}</strong><small>{loadingQuestion?.id === item.id ? "Loading answer…" : `${formatTime(item.created_at)} · OpenWebUI`}</small></span>{loadingQuestion?.id === item.id ? <span className="question-row-spinner" aria-hidden="true"/> : <Status value={item.status}/>}</button>)}</div></section><section className="panel answer-panel" aria-busy={Boolean(loadingQuestion)}><div className="panel-head"><div><h2>Answer</h2><p>Loaded from your OpenWebUI research history.</p></div></div>{loadingQuestion ? <div className="answer-loading" role="status" aria-live="polite"><span className="answer-loading-spinner" aria-hidden="true"/><div><strong>Loading the saved answer</strong><p>{loadingQuestion.text}</p><small>The answer and its evidence citations will appear here as soon as they are ready.</small></div></div> : pending ? <div className="answer-loading" role="status" aria-live="polite"><span className="answer-loading-spinner" aria-hidden="true"/><div><strong>Researching your evidence</strong><p>{pending.questionText}</p><small>You can continue using the rest of the app while OpenWebUI prepares this answer.</small></div></div> : active?.answer ? <div className="answer-body"><p className="answer-text">{active.answer.answer_text}</p><div className="section-kicker">Citations</div>{active.citations.map((citation) => <div className="evidence-quote" key={`${citation.evidence_item_id}-${citation.ordinal}`}><p><strong>[{citation.ordinal}]</strong> {citation.excerpt || citation.claim_text || "Supporting evidence"}</p><span>{citation.artifact_title || "Source artifact"}{citation.canonical_url ? <> · <a href={citation.canonical_url} target="_blank" rel="noreferrer">Open source ↗</a></> : null}</span></div>)}</div> : <div className="empty-state"><strong>Select or ask a question</strong>The OpenWebUI answer and its citations will appear here.</div>}</section></div></>;
 }
 
-function WorkspaceDialog({ busy, onSubmit }: { busy: boolean; onSubmit: (name: string) => void }) {
+function WorkspaceDialog({ busy, guided = false, onSubmit }: { busy: boolean; guided?: boolean; onSubmit: (name: string) => void }) {
   const [name, setName] = useState("Suncoast Research");
-  return <div className="modal-layer"><section className="research-dialog modal-open" role="dialog" aria-modal="true" aria-label="Create research workspace"><div className="modal-head"><div><h2>Create your research workspace</h2><p>This private workspace owns projects, tasks, evidence, and answers.</p></div></div><form className="form-body" onSubmit={(event) => { event.preventDefault(); if (name.trim()) onSubmit(name.trim()); }}><div className="form-row"><label htmlFor="workspace-name">WORKSPACE NAME</label><input id="workspace-name" className="form-control" value={name} onChange={(event) => setName(event.target.value)} required autoFocus/></div><div className="form-actions"><button className="button primary" disabled={busy}>{busy ? "Creating…" : "Create workspace"}</button></div></form></section></div>;
+  return <div className="modal-layer"><section className="research-dialog modal-open" role="dialog" aria-modal="true" aria-label="Create research workspace"><div className="modal-head"><div><h2>Create your research workspace</h2><p>This private workspace owns projects, tasks, evidence, and answers.</p></div></div><form className="form-body" onSubmit={(event) => { event.preventDefault(); if (name.trim()) onSubmit(name.trim()); }}>{guided ? <GuidedFormHint>Create this workspace. The tutorial will save every later record inside it.</GuidedFormHint> : null}<div className="form-row"><label htmlFor="workspace-name">WORKSPACE NAME</label><input id="workspace-name" className="form-control" value={name} onChange={(event) => setName(event.target.value)} required autoFocus/></div><div className="form-actions"><button className="button primary" disabled={busy}>{busy ? "Creating…" : "Create workspace"}</button></div></form></section></div>;
 }
 
-function ProjectDialog({ busy, onClose, onSubmit }: { busy: boolean; onClose: () => void; onSubmit: (input: { name: string; description?: string; researchQuestion?: string }) => void }) {
-  const [name, setName] = useState("");
-  const [description, setDescription] = useState("");
-  const [researchQuestion, setResearchQuestion] = useState("");
-  return <div className="modal-layer" onMouseDown={(event) => event.target === event.currentTarget && onClose()}><section className="research-dialog modal-open" role="dialog" aria-modal="true" aria-label="Create research project"><div className="modal-head"><div><h2>Start a research project</h2><p>Define the decision or market question this project should support.</p></div><button className="icon-button" onClick={onClose} aria-label="Close"><Icon name="close"/></button></div><form className="form-body" onSubmit={(event) => { event.preventDefault(); if (name.trim()) onSubmit({ name: name.trim(), description: description.trim() || undefined, researchQuestion: researchQuestion.trim() || undefined }); }}><div className="form-row"><label htmlFor="project-name-live">PROJECT NAME</label><input id="project-name-live" className="form-control" value={name} onChange={(event) => setName(event.target.value)} placeholder="App opportunity scout" required autoFocus/></div><div className="form-row"><label htmlFor="project-description-live">DESCRIPTION</label><textarea id="project-description-live" className="form-control" value={description} onChange={(event) => setDescription(event.target.value)} placeholder="Find repeated product pain and unmet demand."/></div><div className="form-row"><label htmlFor="project-question-live">PRIMARY RESEARCH QUESTION</label><textarea id="project-question-live" className="form-control" value={researchQuestion} onChange={(event) => setResearchQuestion(event.target.value)} placeholder="Where are users showing repeated pain, active workarounds, and willingness to pay?"/></div><div className="form-actions"><button type="button" className="button subtle" onClick={onClose}>Cancel</button><button className="button primary" disabled={busy}><Icon name="plus"/>{busy ? "Creating…" : "Create project"}</button></div></form></section></div>;
+function ProjectDialog({ busy, guided = false, onClose, onSubmit }: { busy: boolean; guided?: boolean; onClose: () => void; onSubmit: (input: { name: string; description?: string; researchQuestion?: string }) => void }) {
+  const [name, setName] = useState(guided ? GUIDED_PROJECT.name : "");
+  const [description, setDescription] = useState(guided ? GUIDED_PROJECT.description : "");
+  const [researchQuestion, setResearchQuestion] = useState(guided ? GUIDED_PROJECT.researchQuestion : "");
+  return <div className="modal-layer" onMouseDown={(event) => event.target === event.currentTarget && onClose()}><section className="research-dialog modal-open" role="dialog" aria-modal="true" aria-label="Create research project"><div className="modal-head"><div><h2>Start a research project</h2><p>Define the decision or market question this project should support.</p></div><button className="icon-button" onClick={onClose} aria-label="Close"><Icon name="close"/></button></div><form className="form-body" onSubmit={(event) => { event.preventDefault(); if (name.trim()) onSubmit({ name: name.trim(), description: description.trim() || undefined, researchQuestion: researchQuestion.trim() || undefined }); }}>{guided ? <GuidedFormHint>These example values keep the first project narrow and decision-oriented. You can edit them, but the supplied sample makes the rest of the tutorial predictable.</GuidedFormHint> : null}<div className="form-row"><label htmlFor="project-name-live">PROJECT NAME</label><input id="project-name-live" className="form-control" value={name} onChange={(event) => setName(event.target.value)} placeholder="App opportunity scout" required autoFocus/></div><div className="form-row"><label htmlFor="project-description-live">DESCRIPTION</label><textarea id="project-description-live" className="form-control" value={description} onChange={(event) => setDescription(event.target.value)} placeholder="Find repeated product pain and unmet demand."/></div><div className="form-row"><label htmlFor="project-question-live">PRIMARY RESEARCH QUESTION</label><textarea id="project-question-live" className="form-control" value={researchQuestion} onChange={(event) => setResearchQuestion(event.target.value)} placeholder="Where are users showing repeated pain, active workarounds, and willingness to pay?"/></div><div className="form-actions"><button type="button" className="button subtle" onClick={onClose}>Cancel</button><button className="button primary" disabled={busy}><Icon name="plus"/>{busy ? "Creating…" : "Create project"}</button></div></form></section></div>;
 }
 
 function ProjectDeletionDialog({ project, impact, busy, onClose, onConfirm }: { project: Project; impact: ProjectDeletionImpact; busy: boolean; onClose: () => void; onConfirm: (confirmation: string) => void }) {
@@ -1155,13 +1393,13 @@ function ProjectDeletionDialog({ project, impact, busy, onClose, onConfirm }: { 
   return <div className="modal-layer" onMouseDown={(event) => event.target === event.currentTarget && !busy && onClose()}><section className="research-dialog modal-open delete-project-dialog" role="dialog" aria-modal="true" aria-label={`Delete ${project.name}`}><div className="modal-head"><div><h2>Permanently delete this project?</h2><p>This removes the project and all of its database records. This action cannot be undone.</p></div><button className="icon-button" disabled={busy} onClick={onClose} aria-label="Close"><Icon name="close"/></button></div><form className="form-body" onSubmit={(event) => { event.preventDefault(); if (confirmed && !busy) onConfirm(confirmation); }}><div className="deletion-impact" aria-label="Deletion impact">{impactItems.map(([label, count]) => <span key={label}><strong>{formatCount(count)}</strong><small>{label}</small></span>)}</div>{impact.external_object_count > 0 ? <div className="deletion-note"><strong>{formatCount(impact.external_object_count)} external objects will be retained.</strong><span>The database references are deleted, but object storage cleanup stays separate so this action cannot silently remove external data.</span></div> : null}<div className="form-row"><label htmlFor="project-delete-confirmation">TYPE <strong>{project.name}</strong> TO CONFIRM</label><input id="project-delete-confirmation" className="form-control" value={confirmation} onChange={(event) => setConfirmation(event.target.value)} autoComplete="off" autoFocus/></div><div className="form-actions"><button type="button" className="button subtle" disabled={busy} onClick={onClose}>Cancel</button><button className="button danger" disabled={!confirmed || busy}>{busy ? "Deleting…" : "Delete permanently"}</button></div></form></section></div>;
 }
 
-function TaskDialog({ sourceTypes, busy, onClose, onSubmit }: { sourceTypes: SourceType[]; busy: boolean; onClose: () => void; onSubmit: (input: { name: string; sourceTypeKey: string; value: string; scheduleType: string; scheduleExpression: string; runNow: boolean }) => void }) {
-  const [name, setName] = useState("");
+function TaskDialog({ sourceTypes, busy, guided = false, onClose, onSubmit }: { sourceTypes: SourceType[]; busy: boolean; guided?: boolean; onClose: () => void; onSubmit: (input: { name: string; sourceTypeKey: string; value: string; scheduleType: string; scheduleExpression: string; runNow: boolean }) => void }) {
+  const [name, setName] = useState(guided ? GUIDED_TASK.name : "");
   const [sourceTypeKey, setSourceTypeKey] = useState(sourceTypes.find((source) => source.source_type_key === "manual-note")?.source_type_key || sourceTypes[0]?.source_type_key || "manual-note");
-  const [value, setValue] = useState("");
+  const [value, setValue] = useState(guided ? GUIDED_TASK.value : "");
   const [scheduleType, setScheduleType] = useState("manual");
   const [scheduleExpression, setScheduleExpression] = useState("6h");
   const [runNow, setRunNow] = useState(true);
   const manual = sourceTypeKey === "manual-note";
-  return <div className="modal-layer" onMouseDown={(event) => event.target === event.currentTarget && onClose()}><section className="research-dialog modal-open task-dialog" role="dialog" aria-modal="true" aria-label="Create collection task"><div className="modal-head"><div><h2>Create a collection task</h2><p>Start with a manual note for a deterministic smoke test, or collect public URLs.</p></div><button className="icon-button" onClick={onClose} aria-label="Close"><Icon name="close"/></button></div><form className="form-body" onSubmit={(event) => { event.preventDefault(); if (name.trim() && value.trim()) onSubmit({ name: name.trim(), sourceTypeKey, value: value.trim(), scheduleType, scheduleExpression: scheduleExpression.trim(), runNow }); }}><div className="form-row"><label htmlFor="task-name">TASK NAME</label><input id="task-name" className="form-control" value={name} onChange={(event) => setName(event.target.value)} placeholder="Product pain research" required autoFocus/></div><div className="form-row"><label htmlFor="task-source">SOURCE TYPE</label><select id="task-source" className="form-control" value={sourceTypeKey} onChange={(event) => setSourceTypeKey(event.target.value)}>{sourceTypes.map((source) => <option value={source.source_type_key} key={source.source_type_key}>{source.name} · {source.source_type_key}</option>)}</select></div><div className="form-row"><label htmlFor="task-input">{manual ? "RESEARCH NOTE" : "PUBLIC URLS — ONE PER LINE"}</label><textarea id="task-input" className="form-control task-input" value={value} onChange={(event) => setValue(event.target.value)} placeholder={manual ? "Paste real user feedback. Include phrases such as ‘broken’, ‘wish’, ‘would like’, ‘love’, or ‘workaround’ to exercise classification." : "https://example.com/public-source"} required/></div><div className="form-split"><div className="form-row"><label htmlFor="task-schedule">SCHEDULE</label><select id="task-schedule" className="form-control" value={scheduleType} onChange={(event) => setScheduleType(event.target.value)}><option value="manual">Manual</option><option value="interval">Interval</option><option value="cron">Cron</option></select></div>{scheduleType !== "manual" ? <div className="form-row"><label htmlFor="task-expression">{scheduleType === "interval" ? "INTERVAL" : "CRON EXPRESSION"}</label><input id="task-expression" className="form-control" value={scheduleExpression} onChange={(event) => setScheduleExpression(event.target.value)} placeholder={scheduleType === "interval" ? "6h" : "0 8 * * *"} required/></div> : null}</div><label className="checkbox-row"><input type="checkbox" checked={runNow} onChange={(event) => setRunNow(event.target.checked)}/><span>Run this task immediately after creation</span></label><div className="form-actions"><button type="button" className="button subtle" onClick={onClose}>Cancel</button><button className="button primary" disabled={busy}><Icon name="plus"/>{busy ? "Creating…" : "Create task"}</button></div></form></section></div>;
+  return <div className="modal-layer" onMouseDown={(event) => event.target === event.currentTarget && onClose()}><section className="research-dialog modal-open task-dialog" role="dialog" aria-modal="true" aria-label="Create collection task"><div className="modal-head"><div><h2>Create a collection task</h2><p>Start with a manual note for a deterministic smoke test, or collect public URLs.</p></div><button className="icon-button" onClick={onClose} aria-label="Close"><Icon name="close"/></button></div><form className="form-body" onSubmit={(event) => { event.preventDefault(); if (name.trim() && value.trim()) onSubmit({ name: name.trim(), sourceTypeKey, value: value.trim(), scheduleType, scheduleExpression: scheduleExpression.trim(), runNow }); }}>{guided ? <GuidedFormHint>This known sample contains pain, a workaround, requested features, and willingness to pay. Keep Run immediately selected so you can watch it become evidence.</GuidedFormHint> : null}<div className="form-row"><label htmlFor="task-name">TASK NAME</label><input id="task-name" className="form-control" value={name} onChange={(event) => setName(event.target.value)} placeholder="Product pain research" required autoFocus/></div><div className="form-row"><label htmlFor="task-source">SOURCE TYPE</label><select id="task-source" className="form-control" value={sourceTypeKey} onChange={(event) => setSourceTypeKey(event.target.value)}>{sourceTypes.map((source) => <option value={source.source_type_key} key={source.source_type_key}>{source.name} · {source.source_type_key}</option>)}</select></div><div className="form-row"><label htmlFor="task-input">{manual ? "RESEARCH NOTE" : "PUBLIC URLS — ONE PER LINE"}</label><textarea id="task-input" className="form-control task-input" value={value} onChange={(event) => setValue(event.target.value)} placeholder={manual ? "Paste real user feedback. Include phrases such as ‘broken’, ‘wish’, ‘would like’, ‘love’, or ‘workaround’ to exercise classification." : "https://example.com/public-source"} required/></div><div className="form-split"><div className="form-row"><label htmlFor="task-schedule">SCHEDULE</label><select id="task-schedule" className="form-control" value={scheduleType} onChange={(event) => setScheduleType(event.target.value)}><option value="manual">Manual</option><option value="interval">Interval</option><option value="cron">Cron</option></select></div>{scheduleType !== "manual" ? <div className="form-row"><label htmlFor="task-expression">{scheduleType === "interval" ? "INTERVAL" : "CRON EXPRESSION"}</label><input id="task-expression" className="form-control" value={scheduleExpression} onChange={(event) => setScheduleExpression(event.target.value)} placeholder={scheduleType === "interval" ? "6h" : "0 8 * * *"} required/></div> : null}</div><label className="checkbox-row"><input type="checkbox" checked={runNow} onChange={(event) => setRunNow(event.target.checked)}/><span>Run this task immediately after creation</span></label><div className="form-actions"><button type="button" className="button subtle" onClick={onClose}>Cancel</button><button className="button primary" disabled={busy}><Icon name="plus"/>{busy ? "Creating…" : "Create task"}</button></div></form></section></div>;
 }

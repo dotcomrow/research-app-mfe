@@ -68,21 +68,40 @@ test("research loading and mobile navigation remain visible and contained", asyn
 });
 
 test("the research guide is detailed, resumable, and stored by the shell", async () => {
-  const [moduleSource, liveAppSource, walkthroughSource, styles] = await Promise.all([
+  const [moduleSource, liveAppSource, walkthroughSource, guidedSetupSource, styles] = await Promise.all([
     readFile("src/index.ts", "utf8"),
     readFile("src/live-research-app.tsx", "utf8"),
     readFile("src/research-walkthrough.tsx", "utf8"),
+    readFile("src/guided-research-setup.tsx", "utf8"),
     readFile("src/signal.css", "utf8"),
   ]);
   assert.match(moduleSource, /runtime\.services\.storage\.get<string>\("research:walkthrough-progress"\)/);
   assert.match(moduleSource, /runtime\.services\.storage\.set\("research:walkthrough-progress"/);
-  assert.doesNotMatch(`${moduleSource}\n${liveAppSource}\n${walkthroughSource}`, /localStorage|sessionStorage/);
+  assert.match(moduleSource, /runtime\.services\.storage\.get<string>\("research:guided-setup-progress"\)/);
+  assert.match(moduleSource, /runtime\.services\.storage\.set\("research:guided-setup-progress"/);
+  assert.doesNotMatch(`${moduleSource}\n${liveAppSource}\n${walkthroughSource}\n${guidedSetupSource}`, /localStorage|sessionStorage/);
   assert.match(liveAppSource, /Research guide/);
   assert.match(liveAppSource, /walkthrough-resume/);
   assert.match(walkthroughSource, /Configure the first collection task/);
   assert.match(walkthroughSource, /Configure the rules that promote findings/);
   assert.match(walkthroughSource, /Ask focused questions of the collected evidence/);
   assert.match(walkthroughSource, /Run, refine, and expand until the signal is useful/);
+  assert.match(walkthroughSource, /Start hands-on setup/);
+  assert.match(walkthroughSource, /Skip for now/);
+  assert.match(guidedSetupSource, /Guided property inspection research/);
+  assert.match(guidedSetupSource, /Guided opportunity trigger/);
+  assert.match(guidedSetupSource, /anything available evidence conditions|available evidence conditions/);
+  assert.match(liveAppSource, /stage !== "evidence"/);
+  assert.match(liveAppSource, /stage !== "finding"/);
+  assert.match(liveAppSource, /stage !== "answer"/);
+  assert.match(liveAppSource, /api\.listObservations/);
+  assert.match(liveAppSource, /complaint observation/);
+  assert.match(liveAppSource, /feature-request observation/);
+  assert.match(liveAppSource, /api\.getOpportunity/);
+  assert.match(liveAppSource, /detail\.evidence\.length === 0/);
+  assert.match(liveAppSource, /result\.artifactsQueued < 1/);
+  assert.match(liveAppSource, /answer\.citations\.length === 0/);
+  assert.match(styles, /\.guided-setup-panel/);
   assert.match(styles, /\.walkthrough-dialog\.research-dialog\.modal-open/);
   assert.match(styles, /height:\s*100dvh/);
 });

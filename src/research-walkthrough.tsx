@@ -141,9 +141,10 @@ const steps: WalkthroughStep[] = [
     actionLabel: "Open rules and tuning",
     body: <>
       <p>Signal keeps raw observations visible even when they do not meet a promotion rule. That separation lets you make the threshold stricter without losing evidence.</p>
+      <p>Rules are project-owned and editable. The property-inspection tutorial uses complaints and feature requests for a predictable example, but another project can promote from strengths, source diversity, ratings, engagement, source types, or any other evidence signal exposed by its rules engine.</p>
       <h3>How a rule works</h3>
       <ul>
-        <li><strong>Conditions:</strong> minimum complaint, feature-request, and independent-source counts; an optional maximum rating can emphasize dissatisfied users.</li>
+        <li><strong>Conditions:</strong> combine the evidence signals exposed by the engine, including complaints, feature requests, strengths, independent sources, ratings, engagement, and source types.</li>
         <li><strong>Weights:</strong> points contributed by each complaint, request, and source. Higher weights make that evidence type matter more.</li>
         <li><strong>Maximum contribution:</strong> prevents one rule or one abundant signal type from overwhelming the score.</li>
         <li><strong>Priority and order:</strong> determine how rules are evaluated and revisited.</li>
@@ -223,13 +224,14 @@ const steps: WalkthroughStep[] = [
 
 export const RESEARCH_WALKTHROUGH_STEP_COUNT = steps.length;
 
-export function ResearchWalkthrough({ step, hasProject, onStep, onClose, onComplete, onOpenView }: {
+export function ResearchWalkthrough({ step, hasProject, onStep, onClose, onComplete, onOpenView, onStartGuidedSetup }: {
   step: number;
   hasProject: boolean;
   onStep: (step: number) => void;
   onClose: () => void;
   onComplete: () => void;
   onOpenView: (view: ResearchView) => void;
+  onStartGuidedSetup: () => void;
 }) {
   const index = Math.min(Math.max(step, 0), steps.length - 1);
   const current = steps[index]!;
@@ -252,10 +254,11 @@ export function ResearchWalkthrough({ step, hasProject, onStep, onClose, onCompl
       </header>
       <div className="walkthrough-body">{current.body}</div>
       <footer className="walkthrough-actions">
-        <button className="button subtle" disabled={index === 0} onClick={() => onStep(index - 1)}>Back</button>
+        <button className="button subtle" onClick={index === 0 ? onClose : () => onStep(index - 1)}>{index === 0 ? "Skip for now" : "Back"}</button>
         <div>
+          {index === 0 || last ? <button className="button primary walkthrough-start" onClick={onStartGuidedSetup}><Icon name="spark"/>Start hands-on setup</button> : null}
           {current.view ? <button className="button subtle walkthrough-open" onClick={() => onOpenView(current.view!)}><Icon name="external"/>{actionNeedsProject && !hasProject ? "Create a project first" : current.actionLabel}</button> : null}
-          {last ? <button className="button primary" onClick={onComplete}><Icon name="check"/>Finish guide</button> : <button className="button primary" onClick={() => onStep(index + 1)}>Next<Icon name="arrow"/></button>}
+          {last ? <button className="button subtle" onClick={onComplete}><Icon name="check"/>Finish overview</button> : <button className="button primary" onClick={() => onStep(index + 1)}>Next<Icon name="arrow"/></button>}
         </div>
       </footer>
     </section>

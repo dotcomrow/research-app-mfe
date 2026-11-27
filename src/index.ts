@@ -10,6 +10,7 @@ import type { ResearchNavigationStore } from "./research-navigation";
 import { isResearchView } from "./research-navigation";
 import type { ResearchView } from "./signal-app";
 import type { ResearchWalkthroughProgress } from "./research-walkthrough";
+import { GUIDED_SETUP_VERSION, type GuidedSetupProgress, type GuidedSetupStage } from "./guided-research-setup";
 
 function hasCapability(runtime: ShellRuntimeV1, name: string): boolean {
   return runtime.capabilities.some((capability) => capability.name === name && capability.available !== false);
@@ -43,6 +44,20 @@ function parseWalkthroughProgress(value: unknown): ResearchWalkthroughProgress |
       completed: parsed.completed,
       dismissed: parsed.dismissed,
     };
+  } catch {
+    return null;
+  }
+}
+
+const guidedSetupStages = new Set<GuidedSetupStage>(["workspace", "project", "task", "evidence", "review-evidence", "rule", "reevaluate", "finding", "review-finding", "question", "answer", "complete"]);
+
+function parseGuidedSetupProgress(value: unknown): GuidedSetupProgress | null {
+  if (typeof value !== "string") return null;
+  try {
+    const parsed = JSON.parse(value) as Partial<GuidedSetupProgress>;
+    if (parsed.version !== GUIDED_SETUP_VERSION || typeof parsed.stage !== "string" || !guidedSetupStages.has(parsed.stage as GuidedSetupStage)) return null;
+    if (typeof parsed.active !== "boolean" || typeof parsed.completed !== "boolean") return null;
+    return parsed as GuidedSetupProgress;
   } catch {
     return null;
   }
@@ -100,6 +115,13 @@ function optionsFor(runtime: ShellRuntimeV1, props: JsonObject): ResearchAppOpti
       },
       async writeWalkthroughProgress(value) {
         await runtime.services.storage.set("research:walkthrough-progress", JSON.stringify(value), { sensitivity: "private" });
+      },
+      async readGuidedSetupProgress() {
+        const result = await runtime.services.storage.get<string>("research:guided-setup-progress");
+        return result.ok ? parseGuidedSetupProgress(result.value?.value) : null;
+      },
+      async writeGuidedSetupProgress(value) {
+        await runtime.services.storage.set("research:guided-setup-progress", JSON.stringify(value), { sensitivity: "private" });
       },
     } : undefined,
     onNotify: hasCapability(runtime, "toasts")
