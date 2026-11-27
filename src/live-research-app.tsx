@@ -26,12 +26,14 @@ import type {
 import type { ResearchNavigationStore } from "./research-navigation";
 import {
   defaultGuidedSetupProgress,
+  createGuidedProjectName,
   GUIDED_PROJECT,
   GUIDED_QUESTION,
   GUIDED_RULE,
   GUIDED_SETUP_VERSION,
   GUIDED_TASK,
   GuidedFormHint,
+  GuidedSetupDialog,
   GuidedSetupPanel,
   type GuidedSetupProgress,
   type GuidedSetupStage,
@@ -252,10 +254,11 @@ export function LiveResearchApp({
   const [walkthroughProgress, setWalkthroughProgress] = useState<ResearchWalkthroughProgress>(defaultWalkthroughProgress);
   const [guidedSetup, setGuidedSetup] = useState<GuidedSetupProgress>(defaultGuidedSetupProgress);
   const [localToasts, setLocalToasts] = useState<string[]>([]);
+  const guidedStageIntroOpen = guidedSetup.active && guidedSetup.acknowledgedStage !== guidedSetup.stage;
 
   const modalOpen = Boolean(
     workspaceDialog || projectDialog || projectDeletion || taskDialog || investigationSeed ||
-    programDialog || programActivity || ruleEditor || opportunityDetail || walkthroughOpen,
+    programDialog || programActivity || ruleEditor || opportunityDetail || walkthroughOpen || guidedStageIntroOpen,
   );
 
   useLayoutEffect(() => {
@@ -295,7 +298,16 @@ export function LiveResearchApp({
 
   const advanceGuidedSetup = (stage: GuidedSetupStage, values: Partial<GuidedSetupProgress> = {}) => {
     setGuidedSetup((current) => {
-      const next = { ...current, ...values, version: GUIDED_SETUP_VERSION, active: true, stage };
+      const next = {
+        ...current,
+        ...values,
+        version: GUIDED_SETUP_VERSION,
+        active: true,
+        stage,
+        acknowledgedStage: undefined,
+        actionStartedStage: undefined,
+        projectName: values.projectName ?? current.projectName ?? (stage === "project" ? createGuidedProjectName() : undefined),
+      };
       void selectionStore?.writeGuidedSetupProgress?.(next).catch(() => undefined);
       return next;
     });
@@ -541,7 +553,7 @@ export function LiveResearchApp({
   }, [pendingQuestion?.questionId]);
 
   useEffect(() => {
-    if (!guidedSetup.active || guidedSetup.stage !== "evidence" || !guidedSetup.workspaceId || !guidedSetup.projectId) return;
+    if (!guidedSetup.active || guidedSetup.stage !== "evidence" || guidedSetup.acknowledgedStage !== "evidence" || !guidedSetup.workspaceId || !guidedSetup.projectId) return;
     let cancelled = false;
     let timer: number | undefined;
     const poll = async () => {
@@ -586,10 +598,10 @@ export function LiveResearchApp({
     };
     void poll();
     return () => { cancelled = true; if (timer !== undefined) window.clearTimeout(timer); };
-  }, [guidedSetup.active, guidedSetup.stage, guidedSetup.workspaceId, guidedSetup.projectId, guidedSetup.taskId]);
+  }, [guidedSetup.acknowledgedStage, guidedSetup.active, guidedSetup.stage, guidedSetup.workspaceId, guidedSetup.projectId, guidedSetup.taskId]);
 
   useEffect(() => {
-    if (!guidedSetup.active || guidedSetup.stage !== "finding" || !guidedSetup.workspaceId || !guidedSetup.projectId) return;
+    if (!guidedSetup.active || guidedSetup.stage !== "finding" || guidedSetup.acknowledgedStage !== "finding" || !guidedSetup.workspaceId || !guidedSetup.projectId) return;
     let cancelled = false;
     let timer: number | undefined;
     const poll = async () => {
@@ -617,10 +629,10 @@ export function LiveResearchApp({
     };
     void poll();
     return () => { cancelled = true; if (timer !== undefined) window.clearTimeout(timer); };
-  }, [guidedSetup.active, guidedSetup.stage, guidedSetup.workspaceId, guidedSetup.projectId]);
+  }, [guidedSetup.acknowledgedStage, guidedSetup.active, guidedSetup.stage, guidedSetup.workspaceId, guidedSetup.projectId]);
 
   useEffect(() => {
-    if (!guidedSetup.active || guidedSetup.stage !== "answer" || !guidedSetup.questionId) return;
+    if (!guidedSetup.active || guidedSetup.stage !== "answer" || guidedSetup.acknowledgedStage !== "answer" || !guidedSetup.questionId) return;
     if (answer?.question.id !== guidedSetup.questionId || answer.question.status.toLowerCase() !== "answered") return;
     if (!answer.answer?.answer_text.trim() || answer.citations.length === 0) {
       setError("The guided question was answered, but the saved answer or its evidence citations are incomplete.");
@@ -629,7 +641,7 @@ export function LiveResearchApp({
     setError("");
     saveGuidedSetup({ ...guidedSetup, active: true, stage: "complete", completed: true });
     notify("Guided research setup completed");
-  }, [answer?.question.id, answer?.question.status, guidedSetup.active, guidedSetup.stage, guidedSetup.questionId]);
+  }, [answer?.question.id, answer?.question.status, guidedSetup.acknowledgedStage, guidedSetup.active, guidedSetup.stage, guidedSetup.questionId]);
 
   const chooseProject = async (nextProjectId: string) => {
     setProjectId(nextProjectId);
@@ -908,7 +920,12 @@ export function LiveResearchApp({
 
   const startGuidedSetup = () => {
     if (!guidedSetup.completed && !guidedSetup.active && (Boolean(guidedSetup.workspaceId) || guidedSetup.stage !== "workspace")) {
-      saveGuidedSetup({ ...guidedSetup, active: true });
+      saveGuidedSetup({
+        ...guidedSetup,
+        active: true,
+        acknowledgedStage: undefined,
+        projectName: guidedSetup.projectName ?? (!guidedSetup.projectId && guidedSetup.stage === "project" ? createGuidedProjectName() : undefined),
+      });
       setWalkthroughOpen(false);
       if (guidedSetup.stage === "workspace") {
         if (workspaceId) {
@@ -930,6 +947,7 @@ export function LiveResearchApp({
       active: true,
       stage,
       workspaceId: workspaceId || undefined,
+      projectName: createGuidedProjectName(),
     };
     saveGuidedSetup(next);
     saveWalkthroughProgress({ ...walkthroughProgress, dismissed: true });
@@ -941,9 +959,26 @@ export function LiveResearchApp({
     }
   };
 
-  const pauseGuidedSetup = () => {
+  const hideGuidedSetup = () => {
     saveGuidedSetup({ ...guidedSetup, active: false });
-    notify("Guided setup paused. Resume it from Research guide.");
+    saveWalkthroughProgress({ ...walkthroughProgress, dismissed: true });
+    notify("Guide hidden. Open Research help when you want to resume it.");
+  };
+
+  const acknowledgeGuidedStage = () => {
+    saveGuidedSetup({
+      ...guidedSetup,
+      acknowledgedStage: guidedSetup.stage,
+      actionStartedStage: guidedSetup.stage === "review-evidence" ? "review-evidence" : guidedSetup.actionStartedStage,
+      projectName: guidedSetup.projectName ?? (guidedSetup.stage === "project" ? createGuidedProjectName() : undefined),
+    });
+    if (guidedSetup.stage === "project") changeView("projects");
+    else if (guidedSetup.stage === "task" || guidedSetup.stage === "evidence") changeView("sources");
+    else if (guidedSetup.stage === "review-evidence") changeView("signals");
+    else if (guidedSetup.stage === "rule" || guidedSetup.stage === "reevaluate") changeView("preferences");
+    else if (guidedSetup.stage === "finding" || guidedSetup.stage === "review-finding") changeView("opportunities");
+    else if (guidedSetup.stage === "question" || guidedSetup.stage === "answer") changeView("reports");
+    else if (guidedSetup.stage === "complete") changeView("overview");
   };
 
   const guidedSetupAction = () => {
@@ -960,18 +995,26 @@ export function LiveResearchApp({
       changeView("sources");
       setTaskDialog(true);
     } else if (guidedSetup.stage === "review-evidence") {
-      changeView("signals");
-      advanceGuidedSetup("rule");
+      if (guidedSetup.actionStartedStage === "review-evidence") {
+        advanceGuidedSetup("rule");
+      } else {
+        changeView("signals");
+        saveGuidedSetup({ ...guidedSetup, actionStartedStage: "review-evidence" });
+      }
     } else if (guidedSetup.stage === "rule") {
       changeView("preferences");
       setRuleEditor("new");
     } else if (guidedSetup.stage === "reevaluate") {
       void reevaluateEvidence();
     } else if (guidedSetup.stage === "review-finding") {
-      changeView("opportunities");
-      const findingId = guidedSetup.findingId ?? live.opportunities[0]?.id;
-      if (findingId) void openOpportunity(findingId);
-      advanceGuidedSetup("question");
+      if (guidedSetup.actionStartedStage === "review-finding") {
+        advanceGuidedSetup("question");
+      } else {
+        changeView("opportunities");
+        const findingId = guidedSetup.findingId ?? live.opportunities[0]?.id;
+        saveGuidedSetup({ ...guidedSetup, actionStartedStage: "review-finding" });
+        if (findingId) void openOpportunity(findingId);
+      }
     } else if (guidedSetup.stage === "question") {
       changeView("reports");
     } else if (guidedSetup.stage === "complete") {
@@ -1001,14 +1044,15 @@ export function LiveResearchApp({
     else if (opportunityDetail) setOpportunityDetail(null);
     else if (investigationSeed) setInvestigationSeed(null);
     else if (walkthroughOpen) closeWalkthrough();
+    else if (guidedStageIntroOpen) hideGuidedSetup();
   };
   const modalDismissible = !workspaceDialog && !(busy && Boolean(projectDeletion || ruleEditor));
   const guideSurface = <>
-    {guidedSetup.active && !modalOpen ? <GuidedSetupPanel stage={guidedSetup.stage} onAction={guidedSetupAction} onPause={pauseGuidedSetup} onRestart={startGuidedSetup}/> : null}
-    {walkthroughLoaded && !walkthroughProgress.completed && !guidedSetup.active && !modalOpen ? <button className="walkthrough-resume" onClick={openWalkthrough}><span><Icon name="report"/></span><strong>Research guide</strong><small>{guidedSetup.stage !== "workspace" ? "Resume hands-on setup" : `Step ${walkthroughProgress.step + 1} of ${RESEARCH_WALKTHROUGH_STEP_COUNT}`}</small></button> : null}
+    {guidedSetup.active && !modalOpen ? <GuidedSetupPanel stage={guidedSetup.stage} actionStarted={guidedSetup.actionStartedStage === guidedSetup.stage} onAction={guidedSetupAction} onHide={hideGuidedSetup} onRestart={startGuidedSetup}/> : null}
+    {walkthroughLoaded && !walkthroughProgress.completed && !walkthroughProgress.dismissed && !guidedSetup.active && !modalOpen ? <button className="walkthrough-resume" onClick={openWalkthrough}><span><Icon name="report"/></span><strong>Research guide</strong><small>{guidedSetup.stage !== "workspace" ? "Resume hands-on setup" : `Step ${walkthroughProgress.step + 1} of ${RESEARCH_WALKTHROUGH_STEP_COUNT}`}</small></button> : null}
   </>;
 
-  return <div className="signal-root" data-theme={dark ? "dark" : "light"}>
+  return <div className="signal-root" data-theme={dark ? "dark" : "light"} data-guided-stage={guidedSetup.active && guidedSetup.acknowledgedStage === guidedSetup.stage ? guidedSetup.stage : undefined}>
     <div className="ambient ambient-one"/><div className="ambient ambient-two"/>
     <div className="app-shell">
       <aside id="research-navigation" className={`sidebar ${sidebarOpen ? "open" : ""}`} aria-label="Research navigation">
@@ -1018,11 +1062,11 @@ export function LiveResearchApp({
           <button className="icon-button mobile-only" onClick={() => setSidebarOpen(false)} aria-label="Close menu"><Icon name="close"/></button>
         </div>
         <nav className="nav-stack" aria-label="Primary navigation">
-          {navigation.map(([key, label, icon]) => <button className={`nav-item ${view === key ? "active" : ""}`} onClick={() => changeView(key)} key={key}><Icon name={icon}/><span>{label}</span>{key === "sources" && numeric(selectedProject?.task_count) > 0 ? <b>{formatCount(selectedProject?.task_count)}</b> : key === "signals" && numeric(selectedProject?.artifact_count) > 0 ? <i>{formatCount(selectedProject?.artifact_count)}</i> : null}</button>)}
+          {navigation.map(([key, label, icon]) => <button className={`nav-item guided-nav-${key} ${view === key ? "active" : ""}`} onClick={() => changeView(key)} key={key}><Icon name={icon}/><span>{label}</span>{key === "sources" && numeric(selectedProject?.task_count) > 0 ? <b>{formatCount(selectedProject?.task_count)}</b> : key === "signals" && numeric(selectedProject?.artifact_count) > 0 ? <i>{formatCount(selectedProject?.artifact_count)}</i> : null}</button>)}
           <button className="nav-item guide-nav-item" onClick={openWalkthrough}><Icon name="report"/><span>Research help</span>{guidedSetup.completed || walkthroughProgress.completed ? <Icon name="check"/> : <i>{guidedSetup.stage === "workspace" ? "Guide" : "Resume"}</i>}</button>
         </nav>
         <div className="sidebar-actions">
-          <button className="button primary sidebar-new-research" onClick={() => { setSidebarOpen(false); selectedProject ? setTaskDialog(true) : openProjectCreation(); }}><Icon name="plus"/>{selectedProject ? "New task" : "New project"}</button>
+          <button className={`button primary sidebar-new-research ${selectedProject ? "guided-task-action" : "guided-project-action"}`} onClick={() => { setSidebarOpen(false); selectedProject ? setTaskDialog(true) : openProjectCreation(); }}><Icon name="plus"/>{selectedProject ? "New task" : "New project"}</button>
           <button className="button sidebar-search" onClick={() => { setSidebarOpen(false); void refresh(); }} aria-label="Refresh research" title="Refresh research"><Icon name="pulse"/></button>
         </div>
         <div className="ingest-card"><div className="ingest-head"><span>Latest collection</span>{latestRun ? <Status value={latestRun.status}/> : <Status value="not-run"/>}</div><div className="ingest-value"><strong>{formatCount(selectedProject?.artifact_count)}</strong><span>collected artifacts</span></div><div className="progress"><span style={{ width: `${Math.min(100, live.tasks.length === 0 ? 0 : (live.tasks.filter((task) => task.latest_run_status === "succeeded").length / live.tasks.length) * 100)}%` }}/></div><div className="ingest-meta"><span>{live.tasks.length} tasks</span><span>{latestRun ? formatTime(latestRun.requested_at) : "Ready"}</span></div></div>
@@ -1077,7 +1121,7 @@ export function LiveResearchApp({
         notify("Workspace created");
       } catch (caught) { setError(messageOf(caught)); } finally { endOperation(); }
     }}/>}
-    {projectDialog && workspaceId && <ProjectDialog busy={busy} guided={guidedSetup.active && guidedSetup.stage === "project"} onClose={() => setProjectDialog(false)} onSubmit={async (input) => {
+    {projectDialog && workspaceId && <ProjectDialog busy={busy} guided={guidedSetup.active && guidedSetup.stage === "project"} guidedName={guidedSetup.projectName} onClose={() => setProjectDialog(false)} onSubmit={async (input) => {
       beginOperation("Creating the research project"); setError("");
       try {
         const project = await api.createProject(workspaceId, { ...input, projectKey: `${toKey(input.name)}-${Date.now().toString(36).slice(-5)}` });
@@ -1184,6 +1228,7 @@ export function LiveResearchApp({
         window.setTimeout(() => void refreshProject().catch(() => undefined), 8000);
       } catch (caught) { setError(messageOf(caught)); } finally { endOperation(); }
     }}/>}
+    {guidedStageIntroOpen && <GuidedSetupDialog stage={guidedSetup.stage} onContinue={acknowledgeGuidedStage} onHide={hideGuidedSetup}/>}
     {walkthroughOpen && <ResearchWalkthrough
       step={walkthroughProgress.step}
       hasProject={Boolean(selectedProject)}
@@ -1195,13 +1240,13 @@ export function LiveResearchApp({
     />}
     {operationMessage && <OperationStatus message={operationMessage}/>}
     </ModalLayer>
-    {floatingLayer ? createPortal(<div className="signal-root signal-floating-root" data-theme={dark ? "dark" : "light"}>{guideSurface}</div>, floatingLayer) : guideSurface}
+    {floatingLayer ? createPortal(<div className="signal-root signal-floating-root" data-theme={dark ? "dark" : "light"} data-guided-stage={guidedSetup.active && guidedSetup.acknowledgedStage === guidedSetup.stage ? guidedSetup.stage : undefined}>{guideSurface}</div>, floatingLayer) : guideSurface}
     <div className="toast-region" aria-live="polite">{localToasts.map((toast, index) => <div className="toast" key={`${toast}-${index}`}><Icon name="check"/><span>{toast}</span></div>)}</div>
   </div>;
 }
 
 function EmptyProject({ onCreate }: { onCreate: () => void }) {
-  return <div className="onboarding-card"><span className="metric-icon"><Icon name="folder"/></span><div className="section-kicker">Start with a focused question</div><h1>Create your first research project</h1><p>Projects keep collection tasks, evidence, extracted concepts, feedback classifications, and cited answers together.</p><button className="button primary" onClick={onCreate}><Icon name="plus"/>Create project</button></div>;
+  return <div className="onboarding-card"><span className="metric-icon"><Icon name="folder"/></span><div className="section-kicker">Start with a focused question</div><h1>Create your first research project</h1><p>Projects keep collection tasks, evidence, extracted concepts, feedback classifications, and cited answers together.</p><button className="button primary guided-project-action" onClick={onCreate}><Icon name="plus"/>Create project</button></div>;
 }
 
 function PaginationControls({ pagination, loading, onPage }: { pagination: Pagination; loading: boolean; onPage: (offset: number) => void }) {
@@ -1232,11 +1277,11 @@ function Overview({ project, live, onNewTask, onViewTasks }: { project: Project;
 }
 
 function Projects({ projects, selectedId, canDelete, busy, onSelect, onCreate, onDelete }: { projects: Project[]; selectedId: string; canDelete: boolean; busy: boolean; onSelect: (id: string) => void; onCreate: () => void; onDelete: (project: Project) => void }) {
-  return <><PageHead kicker="Saved research" title="Projects keep questions, tasks, and evidence together." description="Use the same workspace for software opportunities, market intelligence, customer voice, competitor research, or future domain packs." action={<button className="button primary" onClick={onCreate}><Icon name="plus"/>New project</button>}/><div className="project-grid">{projects.map((project) => <article className={`project-card ${project.id === selectedId ? "selected" : ""}`} key={project.id}><button className="project-card-open" onClick={() => onSelect(project.id)}><div className="source-card-head"><span className="project-color"/><Status value={project.status}/></div><h3>{project.name}</h3><p>{project.description || project.research_question || "No project description yet."}</p><div className="project-meta"><div className="mini-stat"><strong>{formatCount(project.task_count)}</strong><span>TASKS</span></div><div className="mini-stat"><strong>{formatCount(project.artifact_count)}</strong><span>ARTIFACTS</span></div><div className="mini-stat"><strong>{formatCount(project.observation_count)}</strong><span>OBSERVATIONS</span></div></div></button><div className="card-meta project-card-actions"><span>Updated {formatTime(project.updated_at)}</span><span>{canDelete ? <button className="text-link danger-link" disabled={busy} onClick={() => onDelete(project)}>Delete</button> : null}<button className="text-link" onClick={() => onSelect(project.id)}>Open →</button></span></div></article>)}</div></>;
+  return <><PageHead kicker="Saved research" title="Projects keep questions, tasks, and evidence together." description="Use the same workspace for software opportunities, market intelligence, customer voice, competitor research, or future domain packs." action={<button className="button primary guided-project-action" onClick={onCreate}><Icon name="plus"/>New project</button>}/><div className="project-grid">{projects.map((project) => <article className={`project-card ${project.id === selectedId ? "selected" : ""}`} key={project.id}><button className="project-card-open" onClick={() => onSelect(project.id)}><div className="source-card-head"><span className="project-color"/><Status value={project.status}/></div><h3>{project.name}</h3><p>{project.description || project.research_question || "No project description yet."}</p><div className="project-meta"><div className="mini-stat"><strong>{formatCount(project.task_count)}</strong><span>TASKS</span></div><div className="mini-stat"><strong>{formatCount(project.artifact_count)}</strong><span>ARTIFACTS</span></div><div className="mini-stat"><strong>{formatCount(project.observation_count)}</strong><span>OBSERVATIONS</span></div></div></button><div className="card-meta project-card-actions"><span>Updated {formatTime(project.updated_at)}</span><span>{canDelete ? <button className="text-link danger-link" disabled={busy} onClick={() => onDelete(project)}>Delete</button> : null}<button className="text-link" onClick={() => onSelect(project.id)}>Open →</button></span></div></article>)}</div></>;
 }
 
 function Tasks({ tasks, runs, busy, onCreate, onRun, onToggle }: { tasks: ResearchTask[]; runs: CollectionRun[]; busy: boolean; onCreate: () => void; onRun: (task: ResearchTask) => void; onToggle: (task: ResearchTask) => void }) {
-  return <><PageHead kicker="Collection control" title="Define what to collect, where to look, and when to run." description="Each task combines a generic source connection, a query definition, and a manual, interval, or cron schedule." action={<button className="button primary" onClick={onCreate}><Icon name="plus"/>New task</button>}/>{tasks.length === 0 ? <div className="empty-state panel"><strong>No collection tasks yet</strong>Create a manual note or public URL task to exercise the complete research pipeline.</div> : <div className="task-grid">{tasks.map((task) => <section className="task-card" key={task.task_id}><div className="task-card-head"><div><span className="tag blue">{task.source_type_key}</span><h3>{task.name}</h3></div><Status value={task.latest_run_status || task.status}/></div><p className="task-query">{task.query_text || "Structured query configuration"}</p><div className="task-meta"><span>Schedule<strong>{task.schedule_type}{task.schedule_expression ? ` · ${task.schedule_expression}` : ""}</strong></span><span>Artifacts<strong>{formatCount(task.latest_artifacts_created)}</strong></span><span>Last run<strong>{formatTime(task.latest_run_requested_at)}</strong></span></div>{task.latest_error_summary ? <div className="inline-error">{task.latest_error_summary}</div> : null}<div className="form-actions"><button className="button subtle" disabled={busy} onClick={() => onToggle(task)}>{task.status === "active" ? "Pause" : "Activate"}</button><button className="button primary" disabled={busy || task.status !== "active"} onClick={() => onRun(task)}><Icon name="pulse"/>Run now</button></div></section>)}</div>}<section className="panel runs-panel"><div className="panel-head"><div><h2>Run history</h2><p>Collection outcomes and artifact counts.</p></div></div><RunList runs={runs}/></section></>;
+  return <><PageHead kicker="Collection control" title="Define what to collect, where to look, and when to run." description="Each task combines a generic source connection, a query definition, and a manual, interval, or cron schedule." action={<button className="button primary guided-task-action" onClick={onCreate}><Icon name="plus"/>New task</button>}/>{tasks.length === 0 ? <div className="empty-state panel"><strong>No collection tasks yet</strong>Create a manual note or public URL task to exercise the complete research pipeline.</div> : <div className="task-grid">{tasks.map((task) => <section className="task-card" key={task.task_id}><div className="task-card-head"><div><span className="tag blue">{task.source_type_key}</span><h3>{task.name}</h3></div><Status value={task.latest_run_status || task.status}/></div><p className="task-query">{task.query_text || "Structured query configuration"}</p><div className="task-meta"><span>Schedule<strong>{task.schedule_type}{task.schedule_expression ? ` · ${task.schedule_expression}` : ""}</strong></span><span>Artifacts<strong>{formatCount(task.latest_artifacts_created)}</strong></span><span>Last run<strong>{formatTime(task.latest_run_requested_at)}</strong></span></div>{task.latest_error_summary ? <div className="inline-error">{task.latest_error_summary}</div> : null}<div className="form-actions"><button className="button subtle" disabled={busy} onClick={() => onToggle(task)}>{task.status === "active" ? "Pause" : "Activate"}</button><button className="button primary" disabled={busy || task.status !== "active"} onClick={() => onRun(task)}><Icon name="pulse"/>Run now</button></div></section>)}</div>}<section className="panel runs-panel"><div className="panel-head"><div><h2>Run history</h2><p>Collection outcomes and artifact counts.</p></div></div><RunList runs={runs}/></section></>;
 }
 
 function RunList({ runs }: { runs: CollectionRun[] }) {
@@ -1338,7 +1383,7 @@ function PolicyRules({ rules, canManage, busy, onCreate, onReevaluate, onEdit, o
     if (rule.conditions.maximum_rating !== null) parts.push(`rating ≤ ${rule.conditions.maximum_rating}`);
     return parts.length > 0 ? parts.join(" · ") : "All processed evidence";
   };
-  return <><PageHead kicker="Project policy" title="Tune how evidence becomes an opportunity." description="These versioned rules are inserted into the Drools session with each evaluation. Existing analyzed evidence can be re-evaluated without recollecting any source." action={canManage ? <div className="page-head-actions"><button className="button subtle" disabled={busy || rules.length === 0} onClick={onReevaluate}><Icon name="pulse"/>Re-evaluate evidence</button><button className="button primary" disabled={busy} onClick={onCreate}><Icon name="plus"/>New rule</button></div> : undefined}/>{rules.length === 0 ? <div className="empty-state panel"><strong>No policy rules are available</strong>Project defaults appear after the policy-rule database migration has completed.</div> : <div className="policy-rule-list">{rules.map((rule) => <article className={`panel policy-rule-card ${rule.status === "disabled" ? "disabled" : ""}`} key={rule.id}><div className="panel-head"><div><div className="section-kicker">Version {rule.version} · order {rule.sort_order}</div><h2>{rule.name}</h2><p>{rule.description || conditionSummary(rule)}</p></div><Status value={rule.status}/></div><div className="policy-rule-body"><div><span>WHEN</span><strong>{conditionSummary(rule)}</strong></div><div><span>SCORE</span><strong>complaints × {rule.actions.complaint_weight} · requests × {rule.actions.feature_request_weight} · sources × {rule.actions.source_weight}</strong></div><div><span>CAP</span><strong>{rule.actions.maximum_score_contribution} points{rule.actions.promote_immediately ? " · immediate promotion" : ""}</strong></div></div>{canManage ? <div className="card-meta policy-rule-actions"><span>Reason: {rule.actions.reason}</span><span><button className="text-link" disabled={busy} onClick={() => onEdit(rule)}>Edit</button><button className="text-link" disabled={busy} onClick={() => onToggle(rule)}>{rule.status === "active" ? "Disable" : "Enable"}</button><button className="text-link danger-link" disabled={busy} onClick={() => onDelete(rule)}>Delete</button></span></div> : null}</article>)}</div>}</>;
+  return <><PageHead kicker="Project policy" title="Tune how evidence becomes an opportunity." description="These versioned rules are inserted into the Drools session with each evaluation. Existing analyzed evidence can be re-evaluated without recollecting any source." action={canManage ? <div className="page-head-actions"><button className="button subtle guided-reevaluate-action" disabled={busy || rules.length === 0} onClick={onReevaluate}><Icon name="pulse"/>Re-evaluate evidence</button><button className="button primary guided-rule-action" disabled={busy} onClick={onCreate}><Icon name="plus"/>New rule</button></div> : undefined}/>{rules.length === 0 ? <div className="empty-state panel"><strong>No policy rules are available</strong>Project defaults appear after the policy-rule database migration has completed.</div> : <div className="policy-rule-list">{rules.map((rule) => <article className={`panel policy-rule-card ${rule.status === "disabled" ? "disabled" : ""}`} key={rule.id}><div className="panel-head"><div><div className="section-kicker">Version {rule.version} · order {rule.sort_order}</div><h2>{rule.name}</h2><p>{rule.description || conditionSummary(rule)}</p></div><Status value={rule.status}/></div><div className="policy-rule-body"><div><span>WHEN</span><strong>{conditionSummary(rule)}</strong></div><div><span>SCORE</span><strong>complaints × {rule.actions.complaint_weight} · requests × {rule.actions.feature_request_weight} · sources × {rule.actions.source_weight}</strong></div><div><span>CAP</span><strong>{rule.actions.maximum_score_contribution} points{rule.actions.promote_immediately ? " · immediate promotion" : ""}</strong></div></div>{canManage ? <div className="card-meta policy-rule-actions"><span>Reason: {rule.actions.reason}</span><span><button className="text-link" disabled={busy} onClick={() => onEdit(rule)}>Edit</button><button className="text-link" disabled={busy} onClick={() => onToggle(rule)}>{rule.status === "active" ? "Disable" : "Enable"}</button><button className="text-link danger-link" disabled={busy} onClick={() => onDelete(rule)}>Delete</button></span></div> : null}</article>)}</div>}</>;
 }
 
 function PolicyRuleDialog({ rule, busy, guided = false, onClose, onSubmit }: { rule: ProjectPolicyRule | null; busy: boolean; guided?: boolean; onClose: () => void; onSubmit: (input: Record<string, unknown>) => void }) {
@@ -1413,8 +1458,8 @@ function WorkspaceDialog({ busy, guided = false, onSubmit }: { busy: boolean; gu
   return <div className="modal-layer"><section className="research-dialog modal-open" role="dialog" aria-modal="true" aria-label="Create research workspace"><div className="modal-head"><div><h2>Create your research workspace</h2><p>This private workspace owns projects, tasks, evidence, and answers.</p></div></div><form className="form-body" onSubmit={(event) => { event.preventDefault(); if (name.trim()) onSubmit(name.trim()); }}>{guided ? <GuidedFormHint>Create this workspace. The tutorial will save every later record inside it.</GuidedFormHint> : null}<div className="form-row"><label htmlFor="workspace-name">WORKSPACE NAME</label><input id="workspace-name" className="form-control" value={name} onChange={(event) => setName(event.target.value)} required autoFocus/></div><div className="form-actions"><button className="button primary" disabled={busy}>{busy ? "Creating…" : "Create workspace"}</button></div></form></section></div>;
 }
 
-function ProjectDialog({ busy, guided = false, onClose, onSubmit }: { busy: boolean; guided?: boolean; onClose: () => void; onSubmit: (input: { name: string; description?: string; researchQuestion?: string }) => void }) {
-  const [name, setName] = useState(guided ? GUIDED_PROJECT.name : "");
+function ProjectDialog({ busy, guided = false, guidedName, onClose, onSubmit }: { busy: boolean; guided?: boolean; guidedName?: string; onClose: () => void; onSubmit: (input: { name: string; description?: string; researchQuestion?: string }) => void }) {
+  const [name, setName] = useState(guided ? guidedName ?? createGuidedProjectName() : "");
   const [description, setDescription] = useState(guided ? GUIDED_PROJECT.description : "");
   const [researchQuestion, setResearchQuestion] = useState(guided ? GUIDED_PROJECT.researchQuestion : "");
   return <div className="modal-layer" onMouseDown={(event) => event.target === event.currentTarget && onClose()}><section className="research-dialog modal-open" role="dialog" aria-modal="true" aria-label="Create research project"><div className="modal-head"><div><h2>Start a research project</h2><p>Define the decision or market question this project should support.</p></div><button className="icon-button" onClick={onClose} aria-label="Close"><Icon name="close"/></button></div><form className="form-body" onSubmit={(event) => { event.preventDefault(); if (name.trim()) onSubmit({ name: name.trim(), description: description.trim() || undefined, researchQuestion: researchQuestion.trim() || undefined }); }}>{guided ? <GuidedFormHint>These example values keep the first project narrow and decision-oriented. You can edit them, but the supplied sample makes the rest of the tutorial predictable.</GuidedFormHint> : null}<div className="form-row"><label htmlFor="project-name-live">PROJECT NAME</label><input id="project-name-live" className="form-control" value={name} onChange={(event) => setName(event.target.value)} placeholder="App opportunity scout" required autoFocus/></div><div className="form-row"><label htmlFor="project-description-live">DESCRIPTION</label><textarea id="project-description-live" className="form-control" value={description} onChange={(event) => setDescription(event.target.value)} placeholder="Find repeated product pain and unmet demand."/></div><div className="form-row"><label htmlFor="project-question-live">PRIMARY RESEARCH QUESTION</label><textarea id="project-question-live" className="form-control" value={researchQuestion} onChange={(event) => setResearchQuestion(event.target.value)} placeholder="Where are users showing repeated pain, active workarounds, and willingness to pay?"/></div><div className="form-actions"><button type="button" className="button subtle" onClick={onClose}>Cancel</button><button className="button primary" disabled={busy}><Icon name="plus"/>{busy ? "Creating…" : "Create project"}</button></div></form></section></div>;

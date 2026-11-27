@@ -599,6 +599,38 @@ textarea.form-control { height: 76px; padding-top: 10px; resize: vertical; }
 .guided-form-hint span, .guided-form-hint strong { display: block; }
 .guided-form-hint strong { margin-bottom: 4px; color: var(--brand); font-size: 9px; letter-spacing: .05em; text-transform: uppercase; }
 .guided-form-hint span { font-size: 10px; line-height: 1.55; }
+.guided-setup-dialog .walkthrough-check span strong { display: block; margin-bottom: 4px; color: var(--green); }
+.guided-hide { flex: 0 0 auto !important; }
+@keyframes guided-target-pulse {
+  0%, 100% { box-shadow: 0 0 0 3px rgba(37,99,235,.16), 0 8px 22px rgba(37,99,235,.18); }
+  50% { box-shadow: 0 0 0 8px rgba(37,99,235,.08), 0 12px 30px rgba(37,99,235,.28); }
+}
+[data-guided-stage="workspace"] .guided-setup-panel .button.primary,
+[data-guided-stage="project"] .guided-project-action,
+[data-guided-stage="task"] .guided-task-action,
+[data-guided-stage="review-evidence"] .guided-nav-signals,
+[data-guided-stage="rule"] .guided-rule-action,
+[data-guided-stage="reevaluate"] .guided-reevaluate-action,
+[data-guided-stage="review-finding"] .guided-nav-opportunities,
+[data-guided-stage="question"] .question-form,
+[data-guided-stage="complete"] .guided-setup-panel .button.primary {
+  position: relative;
+  z-index: 2;
+  border-color: var(--brand);
+  outline: 3px solid rgba(37,99,235,.18);
+  outline-offset: 3px;
+  animation: guided-target-pulse 1.5s ease-in-out infinite;
+}
+@media (prefers-reduced-motion: reduce) {
+  [data-guided-stage] .guided-project-action,
+  [data-guided-stage] .guided-task-action,
+  [data-guided-stage] .guided-nav-signals,
+  [data-guided-stage] .guided-rule-action,
+  [data-guided-stage] .guided-reevaluate-action,
+  [data-guided-stage] .guided-nav-opportunities,
+  [data-guided-stage] .question-form,
+  [data-guided-stage] .guided-setup-panel .button.primary { animation: none; }
+}
 
 @media (max-width: 980px) {
   .task-grid, .finding-columns, .answer-layout, .program-grid, .opportunity-detail-grid, .policy-rule-list { grid-template-columns: 1fr; }

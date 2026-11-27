@@ -92,9 +92,19 @@ test("the research guide is detailed, resumable, and stored by the shell", async
   assert.match(walkthroughSource, /Run, refine, and expand until the signal is useful/);
   assert.match(walkthroughSource, /Start hands-on setup/);
   assert.match(walkthroughSource, /Skip for now/);
-  assert.match(guidedSetupSource, /Guided property inspection research/);
+  assert.match(guidedSetupSource, /createGuidedProjectName/);
+  assert.match(guidedSetupSource, /globalThis\.crypto\.getRandomValues/);
+  assert.match(guidedSetupSource, /unique repository-style project name/);
   assert.match(guidedSetupSource, /Guided opportunity trigger/);
   assert.match(guidedSetupSource, /anything available evidence conditions|available evidence conditions/);
+  assert.match(guidedSetupSource, /GuidedSetupDialog/);
+  assert.match(guidedSetupSource, /Continue and show me where/);
+  assert.match(guidedSetupSource, /Hide guide/);
+  assert.match(liveAppSource, /acknowledgedStage !== guidedSetup\.stage/);
+  assert.match(liveAppSource, /actionStartedStage === guidedSetup\.stage/);
+  assert.match(guidedSetupSource, /Continue after review/);
+  assert.match(liveAppSource, /walkthroughProgress\.dismissed/);
+  assert.match(liveAppSource, /data-guided-stage/);
   assert.match(liveAppSource, /stage !== "evidence"/);
   assert.match(liveAppSource, /stage !== "finding"/);
   assert.match(liveAppSource, /stage !== "answer"/);
@@ -115,6 +125,7 @@ test("the research guide is detailed, resumable, and stored by the shell", async
   assert.match(liveAppSource, /result\.artifactsQueued < 1/);
   assert.match(liveAppSource, /answer\.citations\.length === 0/);
   assert.match(styles, /\.guided-setup-panel/);
+  assert.match(styles, /guided-target-pulse/);
   assert.match(styles, /\.walkthrough-dialog\.research-dialog\.modal-open/);
   assert.match(styles, /height:\s*100dvh/);
 });
