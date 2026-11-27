@@ -296,7 +296,7 @@ dialog::backdrop { background: rgba(2, 10, 19, .66); backdrop-filter: blur(8px);
 .modal-head { padding: 19px 20px 15px; border-bottom: 1px solid var(--line); display: flex; align-items: start; justify-content: space-between; }
 .modal-head h2 { margin: 0 0 5px; font-size: 17px; }
 .modal-head p { margin: 0; font-size: 9.5px; color: var(--muted); }
-.form-body { padding: 18px 20px 20px; }
+.form-body { padding: 18px 20px 26px; }
 .form-row { margin-bottom: 13px; }
 .form-row label { display: block; font-size: 9px; font-weight: 750; margin-bottom: 6px; }
 .form-control { height: 39px; background: var(--surface-muted); }
@@ -304,7 +304,7 @@ textarea.form-control { height: 76px; padding-top: 10px; resize: vertical; }
 .source-chips { display: flex; flex-wrap: wrap; gap: 6px; }
 .source-chip { border: 1px solid var(--line); background: var(--surface-muted); border-radius: 8px; padding: 7px 9px; font-size: 9px; cursor: pointer; }
 .source-chip.selected { background: var(--brand-soft); color: var(--brand); border-color: var(--brand); }
-.form-actions { display: flex; justify-content: flex-end; gap: 7px; padding-top: 6px; }
+.form-actions { display: flex; justify-content: flex-end; gap: 7px; padding-top: 12px; }
 
 .toast-region { position: fixed; right: 20px; bottom: 20px; z-index: 100; display: flex; flex-direction: column; gap: 8px; }
 .toast { width: min(330px, calc(100vw - 32px)); padding: 12px 14px; border: 1px solid var(--line-strong); border-radius: 12px; background: var(--surface-strong); box-shadow: 0 18px 55px rgba(0,0,0,.22); display: flex; gap: 10px; align-items: center; font-size: 10px; animation: toast-in .22s ease; }
@@ -565,10 +565,11 @@ textarea.form-control { height: 76px; padding-top: 10px; resize: vertical; }
 .answer-body { padding: 18px; }
 .answer-text { margin: 0 0 20px; white-space: pre-wrap; color: var(--ink); font-size: 11px; line-height: 1.75; }
 .task-dialog { width: min(820px, calc(100vw - 32px)); }
-.task-dialog.research-dialog.modal-open { display: flex; flex-direction: column; max-height: min(860px, calc(100dvh - 36px)); overflow: hidden; }
-.task-dialog .modal-head { flex: 0 0 auto; }
-.task-dialog .form-body { flex: 1 1 auto; min-height: 0; overflow-y: auto; overscroll-behavior: contain; scrollbar-gutter: stable; }
-.task-dialog .form-actions { position: sticky; bottom: 0; z-index: 3; margin: 6px -20px -20px; padding: 14px 20px max(14px, env(safe-area-inset-bottom)); border-top: 1px solid var(--line); background: var(--surface-strong); box-shadow: 0 -12px 26px rgba(2, 10, 19, .08); }
+.modal-layer:has(.task-dialog) { place-items: start center; }
+.task-dialog.research-dialog.modal-open { display: block; max-height: none; margin-block: auto; overflow: visible; }
+.task-dialog .form-body > :is(.form-row, .form-split, .api-source-editor, .api-config-section, .inline-error, .guided-form-hint) { margin-bottom: 14px; }
+.task-dialog .form-body > .checkbox-row { margin: 0 0 18px; }
+.task-dialog .form-actions { position: static; margin: 8px 0 0; padding: 18px 0 4px; border-top: 1px solid var(--line); background: transparent; box-shadow: none; }
 .delete-task-dialog { width: min(560px, calc(100vw - 32px)); }
 .task-input { min-height: 104px !important; }
 .api-config-section .task-input { min-height: 92px !important; }
@@ -801,9 +802,8 @@ textarea.form-control { height: 76px; padding-top: 10px; resize: vertical; }
   .preference-switch { min-width: 112px; }
   .font-size-preference p { min-height: 0; }
   .button.compact { min-height: 40px; height: 40px; padding-right: 14px; padding-left: 14px; }
-  .task-dialog.research-dialog.modal-open { width: calc(100vw - 12px); max-height: calc(100dvh - 12px); border-radius: 14px; }
+  .task-dialog.research-dialog.modal-open { width: calc(100vw - 12px); max-height: none; border-radius: 14px; }
   .task-dialog .modal-head, .task-dialog .form-body { padding-right: 14px; padding-left: 14px; }
-  .task-dialog .form-actions { margin-right: -14px; margin-left: -14px; padding-right: 14px; padding-left: 14px; }
   .task-dialog .form-actions .button { flex: 1 1 0; min-width: 0; }
   .api-config-section { padding: 12px; }
   .api-config-heading { align-items: flex-start; flex-direction: column; gap: 4px; }

@@ -52,6 +52,11 @@ test("research loading and mobile navigation remain visible and contained", asyn
   assert.match(liveAppSource, /aria-expanded={sidebarOpen}/);
   assert.match(liveAppSource, /onOverlayChange\?\.\(sidebarOpen \|\| modalOpen\)/);
   assert.match(liveAppSource, /<ModalLayer active={modalOpen}/);
+  assert.match(liveAppSource, /scrollContainerFor\(appRoot\)/);
+  assert.match(liveAppSource, /openOpportunity\(item\.id, true\)/);
+  assert.match(liveAppSource, /targetKind: "observation"[\s\S]*?}, true\)/);
+  assert.match(liveAppSource, /snapshot\.trigger\.focus\(\{ preventScroll: true \}\)/);
+  assert.match(liveAppSource, /snapshot\.element\.scrollTop = snapshot\.top/);
   assert.match(modalSource, /element\.inert = true/);
   assert.match(modalSource, /addEventListener\("keydown", handleKeyDown, true\)/);
   assert.match(modalSource, /addEventListener\("focusin", handleFocusIn, true\)/);
@@ -235,8 +240,12 @@ test("tasks support XML, text, authenticated websites, video transcripts, and Op
   assert.match(liveAppSource, /investigations started from this evidence use the processed result/);
   assert.match(liveAppSource, /output_format/);
   assert.match(liveAppSource, /research-source/);
-  assert.match(styles, /\.task-dialog\.research-dialog\.modal-open \{ display: flex; flex-direction: column;/);
-  assert.match(styles, /\.task-dialog \.form-body \{[^}]*overflow-y: auto/);
-  assert.match(styles, /\.task-dialog \.form-actions \{[^}]*position: sticky/);
+  assert.match(styles, /\.modal-layer:has\(\.task-dialog\) \{ place-items: start center; \}/);
+  assert.match(styles, /\.task-dialog\.research-dialog\.modal-open \{[^}]*max-height: none;[^}]*overflow: visible/);
+  assert.match(styles, /\.task-dialog \.form-actions \{[^}]*position: static/);
+  assert.doesNotMatch(styles, /\.task-dialog \.form-body \{[^}]*overflow-y: auto/);
+  assert.match(styles, /\.form-body \{ padding: 18px 20px 26px; \}/);
+  assert.match(styles, /\.task-dialog \.form-body > \.checkbox-row \{ margin: 0 0 18px; \}/);
+  assert.match(styles, /\.task-dialog \.form-actions \{[^}]*padding: 18px 0 4px/);
   assert.match(styles, /\.ai-prompt-input \{ min-height: 84px !important; \}/);
 });

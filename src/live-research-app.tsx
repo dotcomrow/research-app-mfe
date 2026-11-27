@@ -122,6 +122,27 @@ type PendingQuestion = {
   projectId: string;
 };
 
+type ScrollReturnState = {
+  element: HTMLElement;
+  left: number;
+  top: number;
+  trigger: HTMLElement | null;
+  view: Window | null;
+  windowX: number;
+  windowY: number;
+};
+
+function scrollContainerFor(element: HTMLElement): HTMLElement {
+  const view = element.ownerDocument.defaultView;
+  let current: HTMLElement | null = element;
+  while (current) {
+    const overflowY = view?.getComputedStyle(current).overflowY ?? "";
+    if (/auto|scroll|overlay/.test(overflowY) && current.scrollHeight > current.clientHeight) return current;
+    current = current.parentElement;
+  }
+  return (element.ownerDocument.scrollingElement as HTMLElement | null) ?? element.ownerDocument.documentElement;
+}
+
 type TaskFormInput = {
   name: string;
   sourceTypeKey: string;
@@ -464,6 +485,8 @@ export function LiveResearchApp({
   const [guidedSetup, setGuidedSetup] = useState<GuidedSetupProgress>(defaultGuidedSetupProgress);
   const [researchPreferences, setResearchPreferences] = useState<ResearchPreferences>(defaultResearchPreferences);
   const [localToasts, setLocalToasts] = useState<string[]>([]);
+  const appRootRef = useRef<HTMLDivElement>(null);
+  const findingsScrollReturnRef = useRef<ScrollReturnState | null>(null);
   const guidedStageIntroOpen = researchPreferences.guidedSetupEnabled && guidedSetup.active && guidedSetup.acknowledgedStage !== guidedSetup.stage;
 
   const modalOpen = Boolean(
@@ -475,6 +498,47 @@ export function LiveResearchApp({
     onOverlayChange?.(sidebarOpen || modalOpen);
     return () => onOverlayChange?.(false);
   }, [modalOpen, onOverlayChange, sidebarOpen]);
+
+  useLayoutEffect(() => {
+    if (opportunityDetail || investigationSeed || !findingsScrollReturnRef.current) return;
+    const snapshot = findingsScrollReturnRef.current;
+    findingsScrollReturnRef.current = null;
+    let secondFrame = 0;
+    const restore = () => {
+      snapshot.element.scrollLeft = snapshot.left;
+      snapshot.element.scrollTop = snapshot.top;
+      snapshot.view?.scrollTo({ left: snapshot.windowX, top: snapshot.windowY, behavior: "auto" });
+      if (snapshot.trigger?.isConnected) snapshot.trigger.focus({ preventScroll: true });
+      snapshot.element.scrollLeft = snapshot.left;
+      snapshot.element.scrollTop = snapshot.top;
+    };
+    restore();
+    const firstFrame = requestAnimationFrame(() => {
+      restore();
+      secondFrame = requestAnimationFrame(restore);
+    });
+    return () => {
+      cancelAnimationFrame(firstFrame);
+      cancelAnimationFrame(secondFrame);
+    };
+  }, [investigationSeed, opportunityDetail]);
+
+  const captureFindingsScroll = () => {
+    const appRoot = appRootRef.current;
+    if (!appRoot || findingsScrollReturnRef.current) return;
+    const element = scrollContainerFor(appRoot);
+    const view = appRoot.ownerDocument.defaultView;
+    const activeElement = appRoot.ownerDocument.activeElement;
+    findingsScrollReturnRef.current = {
+      element,
+      left: element.scrollLeft,
+      top: element.scrollTop,
+      trigger: activeElement instanceof HTMLElement ? activeElement : null,
+      view,
+      windowX: view?.scrollX ?? 0,
+      windowY: view?.scrollY ?? 0,
+    };
+  };
   const selectionRef = useRef({ workspaceId, projectId });
   selectionRef.current = { workspaceId, projectId };
   const viewRef = useRef(view);
@@ -1041,12 +1105,16 @@ export function LiveResearchApp({
     }
   };
 
-  const openOpportunity = async (opportunityId: string) => {
+  const openOpportunity = async (opportunityId: string, preserveFindingsScroll = false) => {
     if (!selectedProject) return;
+    if (preserveFindingsScroll) captureFindingsScroll();
     beginOperation("Loading the finding and its supporting evidence");
     setError("");
     try { setOpportunityDetail(await api.getOpportunity(workspaceId, selectedProject.id, opportunityId)); }
-    catch (caught) { setError(messageOf(caught)); }
+    catch (caught) {
+      if (preserveFindingsScroll) findingsScrollReturnRef.current = null;
+      setError(messageOf(caught));
+    }
     finally { endOperation(); }
   };
 
@@ -1058,11 +1126,13 @@ export function LiveResearchApp({
     setProjectDialog(true);
   };
 
-  const openInvestigation = (seed: InvestigationSeed = { targetKind: "topic" }) => {
+  const openInvestigation = (seed: InvestigationSeed = { targetKind: "topic" }, preserveFindingsScroll = false) => {
     if (!selectedProject) {
+      if (preserveFindingsScroll) findingsScrollReturnRef.current = null;
       openProjectCreation();
       return;
     }
+    if (preserveFindingsScroll) captureFindingsScroll();
     setInvestigationSeed(seed);
   };
 
@@ -1376,7 +1446,7 @@ export function LiveResearchApp({
     {researchPreferences.guidedSetupEnabled && walkthroughLoaded && !walkthroughProgress.completed && !walkthroughProgress.dismissed && !guidedSetup.active && !modalOpen ? <button className="walkthrough-resume" onClick={openWalkthrough}><span><Icon name="report"/></span><strong>Research guide</strong><small>{guidedSetup.stage !== "workspace" ? "Resume hands-on setup" : `Step ${walkthroughProgress.step + 1} of ${RESEARCH_WALKTHROUGH_STEP_COUNT}`}</small></button> : null}
   </>;
 
-  return <div className="signal-root" data-theme={dark ? "dark" : "light"} data-interface-font-size={researchPreferences.interfaceFontSize} data-content-font-size={researchPreferences.contentFontSize} data-dialog-font-size={researchPreferences.dialogFontSize} data-guided-stage={researchPreferences.guidedSetupEnabled && guidedSetup.active && guidedSetup.acknowledgedStage === guidedSetup.stage ? guidedSetup.stage : undefined}>
+  return <div ref={appRootRef} className="signal-root" data-theme={dark ? "dark" : "light"} data-interface-font-size={researchPreferences.interfaceFontSize} data-content-font-size={researchPreferences.contentFontSize} data-dialog-font-size={researchPreferences.dialogFontSize} data-guided-stage={researchPreferences.guidedSetupEnabled && guidedSetup.active && guidedSetup.acknowledgedStage === guidedSetup.stage ? guidedSetup.stage : undefined}>
     <div className="ambient ambient-one"/><div className="ambient ambient-two"/>
     <div className="app-shell">
       <aside id="research-navigation" className={`sidebar ${sidebarOpen ? "open" : ""}`} aria-label="Research navigation">
@@ -1410,7 +1480,7 @@ export function LiveResearchApp({
           {selectedProject && view === "sources" ? <Tasks tasks={live.tasks} runs={live.runs} busy={busy} canDelete={canManageProjects} onCreate={() => setTaskDialog(true)} onRun={(task) => void runTask(task)} onToggle={(task) => void toggleTask(task)} onEdit={setTaskEditor} onDelete={setTaskDeletion}/> : null}
           {selectedProject && view === "programs" ? <Programs programs={live.programs} busy={busy} onCreate={() => setProgramDialog(true)} onStatus={(program, status) => void changeProgramStatus(program, status)} onOpen={(program) => void openProgramActivity(program)}/> : null}
           {selectedProject && view === "signals" ? <Evidence artifacts={live.artifacts} concepts={live.concepts} onInvestigate={(artifact) => openInvestigation({ targetKind: "artifact", targetId: artifact.id, targetName: artifact.title || "Collected source", targetUri: artifact.canonical_url || undefined, parentInvestigationId: artifact.investigation_id || undefined })}/> : null}
-          {selectedProject && view === "opportunities" ? <Findings opportunities={live.opportunities} observations={live.observations} onInvestigateFinding={(item) => void openOpportunity(item.id)} onInvestigateObservation={(item) => openInvestigation({ targetKind: "observation", targetId: item.id, targetName: item.entity_name || item.label || item.observation_type, targetUri: item.canonical_url || undefined })}/> : null}
+          {selectedProject && view === "opportunities" ? <Findings opportunities={live.opportunities} observations={live.observations} onInvestigateFinding={(item) => void openOpportunity(item.id, true)} onInvestigateObservation={(item) => openInvestigation({ targetKind: "observation", targetId: item.id, targetName: item.entity_name || item.label || item.observation_type, targetUri: item.canonical_url || undefined }, true)}/> : null}
           {selectedProject && view === "investigations" ? <Investigations investigations={live.investigations} onCreate={() => openInvestigation()}/> : null}
           {selectedProject && view === "reports" ? <Answers questions={live.questions} active={answer} pending={pendingQuestion} loadingQuestion={loadingQuestion} busy={busy} guidedQuestion={guidedSetup.active && guidedSetup.stage === "question" && guidedSetup.projectId === selectedProject.id ? GUIDED_QUESTION : undefined} onAsk={(question) => void ask(question)} onOpen={(id) => void openQuestion(id)}/> : null}
           {selectedProject && view === "preferences" ? <PolicyRules rules={live.policyRules} canManage={canManageProjects} busy={busy} onCreate={() => setRuleEditor("new")} onReevaluate={() => void reevaluateEvidence()} onEdit={(rule) => setRuleEditor(rule)} onToggle={async (rule) => { beginOperation(`${rule.status === "active" ? "Disabling" : "Enabling"} ${rule.name}`); setError(""); try { await api.updateProjectPolicyRule(workspaceId, selectedProject.id, rule.id, { expectedVersion: rule.version, status: rule.status === "active" ? "disabled" : "active" }); await refreshProject(); notify(`${rule.name} ${rule.status === "active" ? "disabled" : "enabled"}`); } catch (caught) { setError(messageOf(caught)); } finally { endOperation(); } }} onDelete={async (rule) => { beginOperation(`Deleting ${rule.name}`); setError(""); try { await api.deleteProjectPolicyRule(workspaceId, selectedProject.id, rule.id, rule.version); await refreshProject(); notify(`${rule.name} deleted`); } catch (caught) { setError(messageOf(caught)); } finally { endOperation(); } }}/> : null}
