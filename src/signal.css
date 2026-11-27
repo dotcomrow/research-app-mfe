@@ -468,6 +468,15 @@ textarea.form-control { height: 76px; padding-top: 10px; resize: vertical; }
 .deletion-note { display: flex; flex-direction: column; gap: 5px; margin-bottom: 15px; padding: 11px 12px; border: 1px solid rgba(239,91,107,.3); border-radius: 10px; background: rgba(239,91,107,.07); font-size: 9px; }
 .deletion-note strong { color: var(--red); }
 .deletion-note span { color: var(--muted); line-height: 1.5; }
+.deletion-confirmation-value { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 9px 10px 9px 12px; border: 1px solid var(--line); border-radius: 10px; background: var(--surface-muted); }
+.deletion-confirmation-value code { min-width: 0; color: var(--ink); font: 700 11px/1.4 ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace; overflow-wrap: anywhere; user-select: all; }
+.deletion-copy-button { flex: 0 0 auto; background: var(--surface-strong); }
+.deletion-confirmation-input.matched { border-color: var(--green); box-shadow: 0 0 0 3px rgba(34,168,118,.12); }
+.deletion-confirmation-status { color: var(--muted); font-size: 9px; line-height: 1.45; }
+.deletion-confirmation-status.matched { color: var(--green); font-weight: 700; }
+.button.deletion-confirm-button { min-width: 142px; border-color: var(--line); background: var(--surface-muted); color: var(--muted); opacity: .58; cursor: not-allowed; box-shadow: none; transform: none; }
+.button.deletion-confirm-button.ready:not(:disabled) { border-color: var(--red); background: var(--red); color: white; opacity: 1; cursor: pointer; box-shadow: 0 8px 22px rgba(239,91,107,.24); }
+.button.deletion-confirm-button.ready:not(:disabled):hover { border-color: var(--red); filter: brightness(.96); transform: translateY(-1px); }
 .opportunity-detail-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px; }
 .opportunity-detail-card .panel-head { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: start; }
 .opportunity-detail-card .panel-head > div:first-child { min-width: 0; overflow-wrap: anywhere; }

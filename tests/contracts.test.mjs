@@ -193,6 +193,20 @@ test("collection tasks can be edited and safely deleted without removing artifac
   assert.match(styles, /\.task-actions\s*\{/);
 });
 
+test("project deletion makes the exact-name confirmation clear and copyable", async () => {
+  const [liveAppSource, styles] = await Promise.all([
+    readFile("src/live-research-app.tsx", "utf8"),
+    readFile("src/signal.css", "utf8"),
+  ]);
+  assert.match(liveAppSource, /navigator\.clipboard\.writeText\(project\.name\)/);
+  assert.match(liveAppSource, /Copy name/);
+  assert.match(liveAppSource, /confirmation === project\.name/);
+  assert.match(liveAppSource, /disabled={!confirmed \|\| busy}/);
+  assert.match(liveAppSource, /Project name matches\. Permanent deletion is enabled\./);
+  assert.match(styles, /\.button\.deletion-confirm-button\.ready:not\(:disabled\)/);
+  assert.match(styles, /\.deletion-confirmation-input\.matched/);
+});
+
 test("public API tasks expose flexible requests, mapping, pagination, and Vault-backed authentication", async () => {
   const liveAppSource = await readFile("src/live-research-app.tsx", "utf8");
   assert.match(liveAppSource, /REST \/ JSON/);
