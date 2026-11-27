@@ -157,6 +157,12 @@ test("research preferences persist guide visibility and readable font sizes", as
   assert.match(liveAppSource, /data-content-font-size={researchPreferences\.contentFontSize}/);
   assert.match(liveAppSource, /data-dialog-font-size={researchPreferences\.dialogFontSize}/);
   assert.match(styles, /data-interface-font-size="extra-large"/);
+  assert.match(styles, /\.button\.compact\s*\{/);
+  assert.match(styles, /data-interface-font-size="extra-large"[^\n]*\.text-link/);
+  assert.match(liveAppSource, /className="button compact subtle"/);
+  assert.match(liveAppSource, /onEdit\(rule\)}>Edit<\/button>/);
+  assert.match(liveAppSource, /className="button compact danger"/);
+  assert.match(liveAppSource, /onDelete\(rule\)}>Delete<\/button>/);
   assert.match(styles, /data-content-font-size="extra-large"/);
   assert.match(styles, /data-dialog-font-size="extra-large"/);
   assert.doesNotMatch(`${moduleSource}\n${preferencesSource}\n${liveAppSource}`, /localStorage|sessionStorage/);

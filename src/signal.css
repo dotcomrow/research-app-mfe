@@ -118,11 +118,14 @@
 .breadcrumbs { font-size: 11px; display: flex; gap: 8px; align-items: center; color: var(--muted); }
 .breadcrumbs i { font-style: normal; color: var(--faint); }
 .breadcrumbs strong { color: var(--ink); }
-.button { height: 36px; border-radius: 10px; border: 1px solid var(--line); background: var(--surface); padding: 0 14px; display: inline-flex; align-items: center; justify-content: center; gap: 7px; font-weight: 700; font-size: 11px; cursor: pointer; white-space: nowrap; }
+.button { height: 36px; border-radius: 10px; border: 1px solid var(--line); background: var(--surface); color: var(--ink); padding: 0 14px; display: inline-flex; align-items: center; justify-content: center; gap: 7px; font-weight: 700; font-size: 11px; cursor: pointer; text-decoration: none; white-space: nowrap; }
 .button:hover { border-color: var(--line-strong); transform: translateY(-1px); }
 .button.primary { background: linear-gradient(135deg, #3977f0, #245bd3); border-color: transparent; color: white; box-shadow: 0 8px 22px rgba(37,99,235,.21); }
 .button.subtle { background: transparent; }
 .button.danger { color: var(--red); }
+.button.compact { min-height: 34px; height: 34px; padding: 0 12px; border-radius: 9px; font-size: 11px; }
+.button.compact.danger { border-color: rgba(239,91,107,.28); background: rgba(239,91,107,.07); }
+.button.compact.danger:hover { border-color: rgba(239,91,107,.5); background: rgba(239,91,107,.12); }
 .button svg { width: 14px; height: 14px; }
 .page-content { position: relative; padding: 28px 30px 52px; max-width: 1520px; margin: 0 auto; }
 
@@ -455,7 +458,7 @@ textarea.form-control { height: 76px; padding-top: 10px; resize: vertical; }
 .project-card.selected { border-color: var(--brand); box-shadow: 0 0 0 2px var(--brand-soft), var(--shadow); }
 .project-card-open { display: block; width: 100%; padding: 0; border: 0; background: transparent; color: inherit; text-align: left; cursor: pointer; font: inherit; }
 .project-card-actions { margin-top: 0; }
-.project-card-actions > span:last-child { display: inline-flex; align-items: center; gap: 4px; }
+.project-card-actions > span:last-child { display: inline-flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 6px; }
 .delete-project-dialog { width: min(620px, calc(100vw - 32px)); }
 .deletion-impact { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; margin-bottom: 16px; }
 .deletion-impact span { padding: 10px; border: 1px solid var(--line); border-radius: 10px; background: var(--surface-muted); }
@@ -491,7 +494,7 @@ textarea.form-control { height: 76px; padding-top: 10px; resize: vertical; }
 .policy-rule-body span { margin-bottom: 4px; color: var(--muted); font-size: 7.5px; font-weight: 800; }
 .policy-rule-body strong { font-size: 9.5px; line-height: 1.45; }
 .policy-rule-actions { margin: 0 17px; padding-bottom: 14px; }
-.policy-rule-actions > span:last-child { display: inline-flex; gap: 4px; }
+.policy-rule-actions > span:last-child { display: inline-flex; flex-wrap: wrap; justify-content: flex-end; gap: 6px; }
 .policy-rule-dialog { width: min(760px, calc(100vw - 32px)); }
 .policy-rule-divider { margin: 5px 0 13px; padding-top: 13px; border-top: 1px solid var(--line); color: var(--muted); font-size: 8px; font-weight: 800; letter-spacing: .08em; }
 .task-grid { display: grid; grid-template-columns: repeat(2, minmax(260px,1fr)); gap: 13px; }
@@ -550,8 +553,8 @@ textarea.form-control { height: 76px; padding-top: 10px; resize: vertical; }
 .form-split { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
 .checkbox-row { display: flex; gap: 9px; align-items: center; margin: 3px 0 14px; color: var(--muted); font-size: 9px; }
 .checkbox-row input { accent-color: var(--brand); }
-.card-actions { display: flex; gap: 8px; align-items: center; }
-.investigate-link { display: block; margin: 6px 0 0; padding: 0; text-align: left; }
+.card-actions { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+.investigate-link { display: inline-flex; margin: 8px 0 0; text-align: left; }
 .investigation-list { display: grid; gap: 14px; }
 .investigation-card { padding: 18px; }
 .investigation-card .panel-head { padding: 0 0 14px; }
@@ -625,9 +628,9 @@ textarea.form-control { height: 76px; padding-top: 10px; resize: vertical; }
 .preference-sample strong { display: block; color: var(--ink); font-size: 13px; }
 .preference-sample p { margin: 7px 0 0; color: var(--muted); font-size: 10px; line-height: 1.6; }
 
-.signal-root[data-interface-font-size="large"] :is(.nav-item, .button, .breadcrumbs, .context-bar select, .preference-switch, .preference-options button) { font-size: 13px; }
+.signal-root[data-interface-font-size="large"] :is(.nav-item, .button, .text-link, .breadcrumbs, .context-bar select, .preference-switch, .preference-options button) { font-size: 13px; }
 .signal-root[data-interface-font-size="large"] :is(.eyebrow, .section-kicker, .context-bar label, .status, .card-meta, .ingest-meta) { font-size: 10.5px; }
-.signal-root[data-interface-font-size="extra-large"] :is(.nav-item, .button, .breadcrumbs, .context-bar select, .preference-switch, .preference-options button) { font-size: 15px; }
+.signal-root[data-interface-font-size="extra-large"] :is(.nav-item, .button, .text-link, .breadcrumbs, .context-bar select, .preference-switch, .preference-options button) { font-size: 15px; }
 .signal-root[data-interface-font-size="extra-large"] :is(.eyebrow, .section-kicker, .context-bar label, .status, .card-meta, .ingest-meta) { font-size: 12px; }
 
 .signal-root[data-content-font-size="large"] :is(.page-head p, .project-card p, .report-card p, .opportunity-card p, .task-query, .artifact-row p, .answer-text, .question-row strong, .policy-rule-body strong, .preference-section > p, .preference-row p, .preference-intro, .preference-note, .preference-sample p) { font-size: 12.5px; }
@@ -728,6 +731,7 @@ textarea.form-control { height: 76px; padding-top: 10px; resize: vertical; }
   .preference-row { align-items: flex-start; flex-direction: column; gap: 14px; }
   .preference-switch { min-width: 112px; }
   .font-size-preference p { min-height: 0; }
+  .button.compact { min-height: 40px; height: 40px; padding-right: 14px; padding-left: 14px; }
 }
 
 @media (max-width: 420px) {
