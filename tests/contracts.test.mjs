@@ -221,13 +221,22 @@ test("public API tasks expose flexible requests, mapping, pagination, and Vault-
 });
 
 test("tasks support XML, text, authenticated websites, video transcripts, and OpenWebUI extraction", async () => {
-  const liveAppSource = await readFile("src/live-research-app.tsx", "utf8");
+  const [liveAppSource, styles] = await Promise.all([
+    readFile("src/live-research-app.tsx", "utf8"),
+    readFile("src/signal.css", "utf8"),
+  ]);
   assert.match(liveAppSource, /Plain text \/ unstructured/);
   assert.match(liveAppSource, /XML elements and attributes become a normalized object/);
   assert.match(liveAppSource, /Website requests/);
   assert.match(liveAppSource, /Video and transcript/);
   assert.match(liveAppSource, /OpenWebUI speech-to-text/);
   assert.match(liveAppSource, /Send each collected result to OpenWebUI/);
+  assert.match(liveAppSource, /Downstream processing uses this result/);
+  assert.match(liveAppSource, /investigations started from this evidence use the processed result/);
   assert.match(liveAppSource, /output_format/);
   assert.match(liveAppSource, /research-source/);
+  assert.match(styles, /\.task-dialog\.research-dialog\.modal-open \{ display: flex; flex-direction: column;/);
+  assert.match(styles, /\.task-dialog \.form-body \{[^}]*overflow-y: auto/);
+  assert.match(styles, /\.task-dialog \.form-actions \{[^}]*position: sticky/);
+  assert.match(styles, /\.ai-prompt-input \{ min-height: 84px !important; \}/);
 });

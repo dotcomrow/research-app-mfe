@@ -565,19 +565,33 @@ textarea.form-control { height: 76px; padding-top: 10px; resize: vertical; }
 .answer-body { padding: 18px; }
 .answer-text { margin: 0 0 20px; white-space: pre-wrap; color: var(--ink); font-size: 11px; line-height: 1.75; }
 .task-dialog { width: min(820px, calc(100vw - 32px)); }
+.task-dialog.research-dialog.modal-open { display: flex; flex-direction: column; max-height: min(860px, calc(100dvh - 36px)); overflow: hidden; }
+.task-dialog .modal-head { flex: 0 0 auto; }
+.task-dialog .form-body { flex: 1 1 auto; min-height: 0; overflow-y: auto; overscroll-behavior: contain; scrollbar-gutter: stable; }
+.task-dialog .form-actions { position: sticky; bottom: 0; z-index: 3; margin: 6px -20px -20px; padding: 14px 20px max(14px, env(safe-area-inset-bottom)); border-top: 1px solid var(--line); background: var(--surface-strong); box-shadow: 0 -12px 26px rgba(2, 10, 19, .08); }
 .delete-task-dialog { width: min(560px, calc(100vw - 32px)); }
-.task-input { min-height: 140px !important; }
+.task-input { min-height: 104px !important; }
+.api-config-section .task-input { min-height: 92px !important; }
 .api-source-editor { display: grid; gap: 12px; }
 .api-config-section { margin: 0; padding: 15px; border: 1px solid var(--line); border-radius: 13px; background: var(--surface-muted); }
 .api-config-heading { display: flex; justify-content: space-between; gap: 12px; align-items: baseline; margin-bottom: 12px; }
 .api-config-heading strong, .api-config-section summary { color: var(--ink); font-size: 11px; font-weight: 800; }
-.api-config-heading span, .api-config-section > p { color: var(--muted); font-size: 8.5px; line-height: 1.5; }
-.api-config-section summary { cursor: pointer; }
+.api-config-heading span, .api-config-section > p, .api-config-section > small { color: var(--muted); font-size: 9px; line-height: 1.55; }
+.api-config-section summary { min-height: 28px; cursor: pointer; line-height: 1.45; }
+.api-config-section summary::marker { color: var(--brand); }
 .api-config-section > p { margin: 8px 0 12px; }
 .api-config-section[open] summary { margin-bottom: 10px; }
 .api-config-section .form-row { margin-bottom: 10px; }
 .api-config-section .form-row:last-child { margin-bottom: 0; }
 .api-config-section .form-row small { display: block; margin-top: 5px; color: var(--muted); font-size: 8px; line-height: 1.45; }
+.ai-extraction-section summary { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+.ai-extraction-section summary span { padding: 3px 7px; border-radius: 999px; background: var(--brand-soft); color: var(--brand); font-size: 8px; font-weight: 800; }
+.ai-extraction-toggle { align-items: flex-start; margin: 2px 0 13px; padding: 9px 10px; border: 1px solid var(--line); border-radius: 9px; background: var(--surface-strong); line-height: 1.45; }
+.ai-extraction-toggle input { margin-top: 2px; }
+.ai-prompt-input { min-height: 84px !important; }
+.ai-pipeline-note { display: flex; flex-direction: column; gap: 4px; padding: 10px 11px; border: 1px solid rgba(37,99,235,.22); border-radius: 9px; background: var(--brand-soft); }
+.ai-pipeline-note strong { color: var(--brand); font-size: 9px; }
+.ai-pipeline-note span { color: var(--ink); font-size: 8.5px; line-height: 1.5; }
 .code-input { min-height: 98px !important; resize: vertical; font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace !important; font-size: 9px !important; line-height: 1.5; }
 .code-input.compact { min-height: 76px !important; }
 .api-mapping-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
@@ -670,12 +684,12 @@ textarea.form-control { height: 76px; padding-top: 10px; resize: vertical; }
 .signal-root[data-content-font-size="extra-large"] :is(.page-head p, .project-card p, .report-card p, .opportunity-card p, .task-query, .artifact-row p, .answer-text, .question-row strong, .policy-rule-body strong, .preference-section > p, .preference-row p, .preference-intro, .preference-note, .preference-sample p) { font-size: 15px; }
 .signal-root[data-content-font-size="extra-large"] :is(.project-card h3, .report-card h3, .opportunity-card h3, .artifact-row h3, .preference-sample strong) { font-size: 18px; }
 
-.signal-root[data-dialog-font-size="large"] :is(.modal-head p, .field-help, .guided-form-hint span, .walkthrough-head > p, .walkthrough-body > p, .walkthrough-body li, .walkthrough-grid span, .walkthrough-callout span, .walkthrough-check span, .opportunity-dialog .evidence-quote p, .opportunity-dialog .modal-head p) { font-size: 14px; }
+.signal-root[data-dialog-font-size="large"] :is(.modal-head p, .field-help, .guided-form-hint span, .walkthrough-head > p, .walkthrough-body > p, .walkthrough-body li, .walkthrough-grid span, .walkthrough-callout span, .walkthrough-check span, .opportunity-dialog .evidence-quote p, .opportunity-dialog .modal-head p, .api-config-heading span, .api-config-section > p, .api-config-section > small, .ai-pipeline-note span) { font-size: 14px; }
 .signal-root[data-dialog-font-size="large"] :is(.modal-head h2, .walkthrough-body h3) { font-size: 19px; }
-.signal-root[data-dialog-font-size="large"] :is(.form-control, .source-chip, .checkbox-row) { font-size: 12px; }
-.signal-root[data-dialog-font-size="extra-large"] :is(.modal-head p, .field-help, .guided-form-hint span, .walkthrough-head > p, .walkthrough-body > p, .walkthrough-body li, .walkthrough-grid span, .walkthrough-callout span, .walkthrough-check span, .opportunity-dialog .evidence-quote p, .opportunity-dialog .modal-head p) { font-size: 17px; }
+.signal-root[data-dialog-font-size="large"] :is(.form-control, .source-chip, .checkbox-row, .form-row label, .api-config-section summary) { font-size: 12px; }
+.signal-root[data-dialog-font-size="extra-large"] :is(.modal-head p, .field-help, .guided-form-hint span, .walkthrough-head > p, .walkthrough-body > p, .walkthrough-body li, .walkthrough-grid span, .walkthrough-callout span, .walkthrough-check span, .opportunity-dialog .evidence-quote p, .opportunity-dialog .modal-head p, .api-config-heading span, .api-config-section > p, .api-config-section > small, .ai-pipeline-note span) { font-size: 17px; }
 .signal-root[data-dialog-font-size="extra-large"] :is(.modal-head h2, .walkthrough-body h3) { font-size: 22px; }
-.signal-root[data-dialog-font-size="extra-large"] :is(.form-control, .source-chip, .checkbox-row) { font-size: 15px; }
+.signal-root[data-dialog-font-size="extra-large"] :is(.form-control, .source-chip, .checkbox-row, .form-row label, .api-config-section summary) { font-size: 15px; }
 @keyframes guided-target-pulse {
   0%, 100% { box-shadow: 0 0 0 3px rgba(37,99,235,.16), 0 8px 22px rgba(37,99,235,.18); }
   50% { box-shadow: 0 0 0 8px rgba(37,99,235,.08), 0 12px 30px rgba(37,99,235,.28); }
@@ -789,6 +803,8 @@ textarea.form-control { height: 76px; padding-top: 10px; resize: vertical; }
   .button.compact { min-height: 40px; height: 40px; padding-right: 14px; padding-left: 14px; }
   .task-dialog.research-dialog.modal-open { width: calc(100vw - 12px); max-height: calc(100dvh - 12px); border-radius: 14px; }
   .task-dialog .modal-head, .task-dialog .form-body { padding-right: 14px; padding-left: 14px; }
+  .task-dialog .form-actions { margin-right: -14px; margin-left: -14px; padding-right: 14px; padding-left: 14px; }
+  .task-dialog .form-actions .button { flex: 1 1 0; min-width: 0; }
   .api-config-section { padding: 12px; }
   .api-config-heading { align-items: flex-start; flex-direction: column; gap: 4px; }
   .api-mapping-grid { grid-template-columns: 1fr; }

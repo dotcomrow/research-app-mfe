@@ -1959,7 +1959,32 @@ function VideoFields({ value, onChange, idPrefix }: { value: VideoFormState; onC
 }
 
 function AiExtractionFields({ value, onChange, idPrefix }: { value: AiExtractionFormState; onChange: (value: AiExtractionFormState) => void; idPrefix: string }) {
-  return <details className="api-config-section" open={value.enabled}><summary>OpenWebUI AI extraction pipeline</summary><label className="checkbox-row"><input type="checkbox" checked={value.enabled} onChange={(event) => onChange({ ...value, enabled: event.target.checked })}/><span>Send each collected result to OpenWebUI for configurable extraction</span></label>{value.enabled ? <><div className="form-row"><label htmlFor={`${idPrefix}-prompt`}>EXTRACTION PROMPT</label><textarea id={`${idPrefix}-prompt`} className="form-control task-input" value={value.prompt} onChange={(event) => onChange({ ...value, prompt: event.target.value })} placeholder="Extract the customer problem, requested capabilities, affected users, supporting quotes, and urgency." required/></div><div className="form-row"><label htmlFor={`${idPrefix}-format`}>OUTPUT FORMAT</label><select id={`${idPrefix}-format`} className="form-control" value={value.outputFormat} onChange={(event) => onChange({ ...value, outputFormat: event.target.value as AiExtractionFormState["outputFormat"] })}><option value="text">Extracted text</option><option value="json">Structured JSON</option></select></div>{value.outputFormat === "json" ? <JsonTextField id={`${idPrefix}-schema`} label="OPTIONAL OUTPUT JSON SCHEMA" value={value.jsonSchema} onChange={(jsonSchema) => onChange({ ...value, jsonSchema })}/> : null}<small>The raw collected source remains unchanged. The extracted output becomes the input for concepts, observations, summaries, and findings, and its OpenWebUI chat is retained for provenance.</small></> : null}</details>;
+  return <details className="api-config-section ai-extraction-section" open={value.enabled}>
+    <summary>OpenWebUI AI extraction <span>{value.enabled ? "Enabled" : "Optional"}</span></summary>
+    <label className="checkbox-row ai-extraction-toggle">
+      <input type="checkbox" checked={value.enabled} onChange={(event) => onChange({ ...value, enabled: event.target.checked })}/>
+      <span>Send each collected result to OpenWebUI for configurable extraction</span>
+    </label>
+    {value.enabled ? <>
+      <div className="form-row">
+        <label htmlFor={`${idPrefix}-prompt`}>EXTRACTION PROMPT</label>
+        <textarea id={`${idPrefix}-prompt`} className="form-control task-input ai-prompt-input" value={value.prompt} onChange={(event) => onChange({ ...value, prompt: event.target.value })} placeholder="Extract the customer problem, requested capabilities, affected users, supporting quotes, and urgency." required/>
+        <small>Describe only the information that should continue through the research pipeline.</small>
+      </div>
+      <div className="form-row">
+        <label htmlFor={`${idPrefix}-format`}>OUTPUT FORMAT</label>
+        <select id={`${idPrefix}-format`} className="form-control" value={value.outputFormat} onChange={(event) => onChange({ ...value, outputFormat: event.target.value as AiExtractionFormState["outputFormat"] })}>
+          <option value="text">Extracted text</option>
+          <option value="json">Structured JSON</option>
+        </select>
+      </div>
+      {value.outputFormat === "json" ? <JsonTextField id={`${idPrefix}-schema`} label="OPTIONAL OUTPUT JSON SCHEMA" value={value.jsonSchema} onChange={(jsonSchema) => onChange({ ...value, jsonSchema })}/> : null}
+      <div className="ai-pipeline-note">
+        <strong>Downstream processing uses this result</strong>
+        <span>The raw source remains unchanged for provenance. Concepts, observations, summaries, findings, embeddings, and investigations started from this evidence use the processed result.</span>
+      </div>
+    </> : <p>Enable this when the collected response should be filtered, summarized, or reshaped before the rest of the research pipeline analyzes it.</p>}
+  </details>;
 }
 
 function websiteFormFromTask(task: ResearchTask): WebsiteFormState {
