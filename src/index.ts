@@ -9,6 +9,7 @@ import { RESEARCH_VIEW_QUERY, researchViewFromQuery } from "./research-navigatio
 import type { ResearchNavigationStore } from "./research-navigation";
 import { isResearchView } from "./research-navigation";
 import type { ResearchView } from "./signal-app";
+import type { ResearchWalkthroughProgress } from "./research-walkthrough";
 
 function hasCapability(runtime: ShellRuntimeV1, name: string): boolean {
   return runtime.capabilities.some((capability) => capability.name === name && capability.available !== false);
@@ -28,6 +29,23 @@ function resolvedManifest(): ModuleManifestV1 {
 function stringProp(props: JsonObject, key: string, fallback: string): string {
   const value = props[key];
   return typeof value === "string" && value.trim() ? value.trim() : fallback;
+}
+
+function parseWalkthroughProgress(value: unknown): ResearchWalkthroughProgress | null {
+  if (typeof value !== "string") return null;
+  try {
+    const parsed = JSON.parse(value) as Partial<ResearchWalkthroughProgress>;
+    if (typeof parsed.version !== "number" || typeof parsed.step !== "number") return null;
+    if (typeof parsed.completed !== "boolean" || typeof parsed.dismissed !== "boolean") return null;
+    return {
+      version: parsed.version,
+      step: parsed.step,
+      completed: parsed.completed,
+      dismissed: parsed.dismissed,
+    };
+  } catch {
+    return null;
+  }
 }
 
 function optionsFor(runtime: ShellRuntimeV1, props: JsonObject): ResearchAppOptions {
@@ -75,6 +93,13 @@ function optionsFor(runtime: ShellRuntimeV1, props: JsonObject): ResearchAppOpti
       },
       async writeProjectId(value) {
         await runtime.services.storage.set("research:selected-project", value, { sensitivity: "private" });
+      },
+      async readWalkthroughProgress() {
+        const result = await runtime.services.storage.get<string>("research:walkthrough-progress");
+        return result.ok ? parseWalkthroughProgress(result.value?.value) : null;
+      },
+      async writeWalkthroughProgress(value) {
+        await runtime.services.storage.set("research:walkthrough-progress", JSON.stringify(value), { sensitivity: "private" });
       },
     } : undefined,
     onNotify: hasCapability(runtime, "toasts")

@@ -1,0 +1,263 @@
+import type { ReactNode } from "react";
+import { Icon, type IconName, type ResearchView } from "./signal-app";
+
+export const RESEARCH_WALKTHROUGH_VERSION = 1;
+
+export type ResearchWalkthroughProgress = {
+  version: number;
+  step: number;
+  completed: boolean;
+  dismissed: boolean;
+};
+
+type WalkthroughStep = {
+  eyebrow: string;
+  title: string;
+  summary: string;
+  icon: IconName;
+  view?: ResearchView;
+  actionLabel?: string;
+  body: ReactNode;
+};
+
+const steps: WalkthroughStep[] = [
+  {
+    eyebrow: "Start here",
+    title: "Understand the research loop",
+    summary: "Suncoast Signal turns repeated source material into traceable evidence, observations, findings, and cited answers.",
+    icon: "overview",
+    view: "overview",
+    actionLabel: "Open the overview",
+    body: <>
+      <p>The application is designed as a loop, not a one-time search. You define a focused project, collect material from one or more sources, inspect what the system extracted, tune the promotion rules, and run the tasks again until several independent pieces of evidence support something useful.</p>
+      <ol>
+        <li><strong>Workspace</strong><span>Your private research area and its access boundary.</span></li>
+        <li><strong>Project</strong><span>One decision, market, product, customer problem, competitor set, or research question.</span></li>
+        <li><strong>Collection task</strong><span>A source, search or input, and optional schedule that produces source records.</span></li>
+        <li><strong>Artifact and observation</strong><span>The captured source plus the complaints, requests, strengths, entities, and other signals extracted from it.</span></li>
+        <li><strong>Finding</strong><span>An opportunity promoted only after your rules see enough converging evidence.</span></li>
+        <li><strong>Research answer</strong><span>A question answered from collected evidence with citations back to the source material.</span></li>
+      </ol>
+      <div className="walkthrough-callout"><strong>The key principle</strong><span>A single exciting quote is a lead. Repeated evidence from multiple sources is a finding.</span></div>
+    </>,
+  },
+  {
+    eyebrow: "Step 1 · Scope",
+    title: "Create a workspace and a focused project",
+    summary: "Start with a decision you can act on, not a broad topic that can never be finished.",
+    icon: "folder",
+    view: "projects",
+    actionLabel: "Open research projects",
+    body: <>
+      <p>A workspace can contain many projects. A project should hold one coherent body of evidence so its counts, concepts, findings, and answers remain meaningful.</p>
+      <div className="walkthrough-grid">
+        <div><strong>Good project question</strong><span>“Which recurring property-inspection problems could support a focused paid product for small operators?”</span></div>
+        <div><strong>Too broad</strong><span>“What software should we build?” This mixes audiences, problems, and evidence that should be evaluated separately.</span></div>
+      </div>
+      <h3>What to enter</h3>
+      <ul>
+        <li><strong>Name:</strong> a short label that will still make sense when you have ten projects.</li>
+        <li><strong>Description:</strong> the audience, market, or decision boundary.</li>
+        <li><strong>Primary research question:</strong> what you hope the evidence will help you decide.</li>
+      </ul>
+      <div className="walkthrough-check"><Icon name="check"/><span>You are ready to continue when the correct workspace and project appear in the selectors above the page.</span></div>
+    </>,
+  },
+  {
+    eyebrow: "Step 2 · Collect",
+    title: "Configure the first collection task",
+    summary: "A task tells Signal where to look, what to collect, and whether the collection should repeat.",
+    icon: "network",
+    view: "sources",
+    actionLabel: "Open collection tasks",
+    body: <>
+      <p>Begin with a small task whose results you can recognize. This proves the full path before you create many scheduled searches.</p>
+      <h3>Choose the source deliberately</h3>
+      <ul>
+        <li><strong>Manual note:</strong> paste an interview, support note, review sample, or other known text. This is the fastest end-to-end test.</li>
+        <li><strong>Public URL or feed:</strong> collect a specific public page or continuously changing feed.</li>
+        <li><strong>Marketplace or community connector:</strong> search a supported public source such as app reviews or community discussion.</li>
+      </ul>
+      <h3>Configure the task</h3>
+      <ul>
+        <li>Use a name that identifies both the source and the purpose.</li>
+        <li>Keep the initial query narrow enough to judge whether the results are relevant.</li>
+        <li>Select <strong>Manual</strong> while testing; use an interval or cron schedule only after the results are useful.</li>
+        <li>Enable <strong>Run immediately</strong> for the first task so you can watch the pipeline.</li>
+      </ul>
+      <div className="walkthrough-callout"><strong>Recommended first test</strong><span>Create a manual-note task containing several real complaints, requested features, strengths, or workarounds. Signal language such as “broken,” “wish,” “would like,” and “workaround” helps verify classification.</span></div>
+    </>,
+  },
+  {
+    eyebrow: "Step 3 · Run",
+    title: "Run the task and verify collection",
+    summary: "Do not judge the idea yet. First prove that the task collected and processed the material you intended.",
+    icon: "pulse",
+    view: "sources",
+    actionLabel: "View task and run status",
+    body: <>
+      <p>Use <strong>Run now</strong> for a manual test. The task queues a collection run; processing can continue after the collection itself succeeds.</p>
+      <h3>Read the status in this order</h3>
+      <ol>
+        <li><strong>Task status</strong><span>Active tasks can run; paused tasks retain their history but do not run.</span></li>
+        <li><strong>Run status</strong><span>Queued and running mean work is still in progress. Succeeded means collection finished. A failure should include an error summary.</span></li>
+        <li><strong>Records seen</strong><span>How much source material the connector examined.</span></li>
+        <li><strong>Artifacts created</strong><span>How many durable source records entered the project.</span></li>
+      </ol>
+      <div className="walkthrough-grid">
+        <div><strong>Zero records seen</strong><span>Check the URL, search text, source availability, and connector configuration.</span></div>
+        <div><strong>Records but no artifacts</strong><span>The source may be duplicative, filtered, unsupported, or already captured.</span></div>
+      </div>
+      <div className="walkthrough-check"><Icon name="check"/><span>Continue when at least one successful run created an artifact.</span></div>
+    </>,
+  },
+  {
+    eyebrow: "Step 4 · Verify",
+    title: "Inspect evidence and extracted signals",
+    summary: "Confirm that captured sources are relevant before relying on concepts, observations, findings, or answers.",
+    icon: "report",
+    view: "signals",
+    actionLabel: "Open evidence and signals",
+    body: <>
+      <p>Every artifact is a durable capture of source material. Processing adds summaries, concepts, classifications, and confidence without replacing the source record.</p>
+      <h3>What to check</h3>
+      <ul>
+        <li><strong>Title and source:</strong> confirm the artifact belongs in this project.</li>
+        <li><strong>Processing status:</strong> wait for ready or succeeded before expecting all derived data.</li>
+        <li><strong>Summary:</strong> verify it represents the source rather than an unrelated section or navigation text.</li>
+        <li><strong>Concept frequency:</strong> repeated terms help expose themes, but frequency alone does not prove an opportunity.</li>
+        <li><strong>Source link:</strong> use it when you need to verify context or quote accuracy.</li>
+      </ul>
+      <p>If the evidence is noisy, fix the task query or source selection before collecting more. A larger irrelevant dataset makes every later step slower and less trustworthy.</p>
+      <div className="walkthrough-callout"><strong>Investigations</strong><span>Use “Investigate” on a promising artifact or observation to create bounded follow-up research with lineage back to the original result.</span></div>
+    </>,
+  },
+  {
+    eyebrow: "Step 5 · Tune",
+    title: "Configure the rules that promote findings",
+    summary: "Rules decide when observations become an interesting, scored opportunity instead of remaining isolated signals.",
+    icon: "more",
+    view: "preferences",
+    actionLabel: "Open rules and tuning",
+    body: <>
+      <p>Signal keeps raw observations visible even when they do not meet a promotion rule. That separation lets you make the threshold stricter without losing evidence.</p>
+      <h3>How a rule works</h3>
+      <ul>
+        <li><strong>Conditions:</strong> minimum complaint, feature-request, and independent-source counts; an optional maximum rating can emphasize dissatisfied users.</li>
+        <li><strong>Weights:</strong> points contributed by each complaint, request, and source. Higher weights make that evidence type matter more.</li>
+        <li><strong>Maximum contribution:</strong> prevents one rule or one abundant signal type from overwhelming the score.</li>
+        <li><strong>Priority and order:</strong> determine how rules are evaluated and revisited.</li>
+        <li><strong>Immediate promotion:</strong> use sparingly for conditions that are independently strong enough to create a finding below the normal threshold.</li>
+      </ul>
+      <div className="walkthrough-grid">
+        <div><strong>Start conservative</strong><span>Require repeated complaints or requests and more than one source. This reduces attractive false positives.</span></div>
+        <div><strong>Then re-evaluate</strong><span>After changing a rule, use “Re-evaluate evidence.” You do not need to recollect the same sources.</span></div>
+      </div>
+      <div className="walkthrough-callout"><strong>Important</strong><span>A rule changes promotion and scoring; it does not improve bad source material. Fix collection quality first.</span></div>
+    </>,
+  },
+  {
+    eyebrow: "Step 6 · Discover",
+    title: "Review findings and follow the evidence",
+    summary: "A finding is a candidate worth investigating—not an automatic product decision.",
+    icon: "spark",
+    view: "opportunities",
+    actionLabel: "Open findings",
+    body: <>
+      <p>The Findings page separates promoted candidates from supporting observations. Review both so you can see what crossed the rule threshold and what is still accumulating.</p>
+      <h3>Evaluate a finding</h3>
+      <ul>
+        <li><strong>Score and reasons:</strong> identify which rules and evidence types caused promotion.</li>
+        <li><strong>Evidence count:</strong> more is useful only when the items are genuinely independent and relevant.</li>
+        <li><strong>Source diversity:</strong> the same claim repeated by several sites can still originate from one source.</li>
+        <li><strong>Evidence excerpts:</strong> read the actual language and open the source when context matters.</li>
+        <li><strong>Investigate opportunity:</strong> open the complete evidence set, then start a follow-up investigation if the candidate deserves deeper research.</li>
+      </ul>
+      <div className="walkthrough-check"><Icon name="check"/><span>An interesting finding should be explainable in one sentence and defensible with several cited pieces of evidence.</span></div>
+    </>,
+  },
+  {
+    eyebrow: "Step 7 · Ask",
+    title: "Ask focused questions of the collected evidence",
+    summary: "Research Answers synthesizes the project’s evidence; it is not a general-purpose web search or unsupported brainstorming tool.",
+    icon: "report",
+    view: "reports",
+    actionLabel: "Open research answers",
+    body: <>
+      <p>Ask questions after relevant artifacts have finished processing. Answers are saved to your research history and should include citations that let you verify the claims.</p>
+      <div className="walkthrough-grid">
+        <div><strong>Strong question</strong><span>“Which complaints recur across independent sources, what workarounds are users using, and which requested features appear alongside them?”</span></div>
+        <div><strong>Weak question</strong><span>“What is the best business?” It is too broad and asks the system to invent criteria not grounded in the project.</span></div>
+      </div>
+      <h3>Use the answer safely</h3>
+      <ul>
+        <li>Read the evidence limitation if the project does not contain enough support.</li>
+        <li>Open citations and verify important claims in context.</li>
+        <li>Ask a narrower follow-up question when an answer combines unrelated themes.</li>
+        <li>Treat the answer as a synthesis of the current project, not proof that no contradictory evidence exists elsewhere.</li>
+      </ul>
+    </>,
+  },
+  {
+    eyebrow: "Step 8 · Repeat",
+    title: "Run, refine, and expand until the signal is useful",
+    summary: "The normal outcome of an early run is a better next task—not necessarily an immediate finding.",
+    icon: "watch",
+    view: "programs",
+    actionLabel: "Open continuous scanning",
+    body: <>
+      <p>Return to collection after every review. Narrow noisy queries, add a genuinely independent source, schedule useful tasks, and use follow-up investigations to test promising results.</p>
+      <h3>A practical operating cycle</h3>
+      <ol>
+        <li><strong>Collect a small batch</strong><span>Confirm relevance and processing quality.</span></li>
+        <li><strong>Inspect observations</strong><span>Look for recurring pain, requests, workarounds, strengths, and willingness to pay.</span></li>
+        <li><strong>Tune carefully</strong><span>Adjust rules only when you can explain why the current threshold is too strict or too permissive.</span></li>
+        <li><strong>Add independent evidence</strong><span>Use another source or an investigation rather than repeating the same query everywhere.</span></li>
+        <li><strong>Review findings and ask questions</strong><span>Use citations to validate what the system promoted or summarized.</span></li>
+        <li><strong>Schedule only useful work</strong><span>Continuous programs and intervals should maintain a proven research path, not create unbounded noise.</span></li>
+      </ol>
+      <div className="walkthrough-callout"><strong>You are finished when</strong><span>You can explain the finding, show the independent evidence behind it, identify important uncertainty, and decide the next action—investigate, monitor, reject, or validate outside the app.</span></div>
+    </>,
+  },
+];
+
+export const RESEARCH_WALKTHROUGH_STEP_COUNT = steps.length;
+
+export function ResearchWalkthrough({ step, hasProject, onStep, onClose, onComplete, onOpenView }: {
+  step: number;
+  hasProject: boolean;
+  onStep: (step: number) => void;
+  onClose: () => void;
+  onComplete: () => void;
+  onOpenView: (view: ResearchView) => void;
+}) {
+  const index = Math.min(Math.max(step, 0), steps.length - 1);
+  const current = steps[index]!;
+  const last = index === steps.length - 1;
+  const actionNeedsProject = current.view !== undefined && current.view !== "overview" && current.view !== "projects";
+
+  return <div className="modal-layer walkthrough-layer">
+    <section className="research-dialog modal-open walkthrough-dialog" role="dialog" aria-modal="true" aria-labelledby="research-walkthrough-title">
+      <header className="walkthrough-head">
+        <div className="walkthrough-title-row">
+          <span className="walkthrough-icon"><Icon name={current.icon}/></span>
+          <div><div className="section-kicker">{current.eyebrow}</div><h2 id="research-walkthrough-title">{current.title}</h2></div>
+          <button className="icon-button" onClick={onClose} aria-label="Close research guide"><Icon name="close"/></button>
+        </div>
+        <p>{current.summary}</p>
+        <div className="walkthrough-progress" aria-label={`Research guide step ${index + 1} of ${steps.length}`}>
+          <span style={{ width: `${((index + 1) / steps.length) * 100}%` }}/>
+        </div>
+        <small>Step {index + 1} of {steps.length}</small>
+      </header>
+      <div className="walkthrough-body">{current.body}</div>
+      <footer className="walkthrough-actions">
+        <button className="button subtle" disabled={index === 0} onClick={() => onStep(index - 1)}>Back</button>
+        <div>
+          {current.view ? <button className="button subtle walkthrough-open" onClick={() => onOpenView(current.view!)}><Icon name="external"/>{actionNeedsProject && !hasProject ? "Create a project first" : current.actionLabel}</button> : null}
+          {last ? <button className="button primary" onClick={onComplete}><Icon name="check"/>Finish guide</button> : <button className="button primary" onClick={() => onStep(index + 1)}>Next<Icon name="arrow"/></button>}
+        </div>
+      </footer>
+    </section>
+  </div>;
+}

@@ -23,6 +23,12 @@ import type {
   Workspace,
 } from "./research-api";
 import type { ResearchNavigationStore } from "./research-navigation";
+import {
+  RESEARCH_WALKTHROUGH_STEP_COUNT,
+  RESEARCH_WALKTHROUGH_VERSION,
+  ResearchWalkthrough,
+  type ResearchWalkthroughProgress,
+} from "./research-walkthrough";
 import { ModalLayer } from "./modal-layer";
 import { Icon, type IconName, type ResearchView, type ThemeMode, useShellDarkMode } from "./signal-app";
 
@@ -31,6 +37,8 @@ export type ResearchSelectionStore = {
   writeWorkspaceId(value: string): Promise<void>;
   readProjectId(): Promise<string | null>;
   writeProjectId(value: string): Promise<void>;
+  readWalkthroughProgress?(): Promise<ResearchWalkthroughProgress | null>;
+  writeWalkthroughProgress?(value: ResearchWalkthroughProgress): Promise<void>;
 };
 
 type LiveResearchAppProps = {
@@ -63,6 +71,13 @@ const emptyLiveState: LiveState = {
 };
 
 const emptyPagination: Pagination = { limit: 20, offset: 0, hasMore: false };
+
+const defaultWalkthroughProgress: ResearchWalkthroughProgress = {
+  version: RESEARCH_WALKTHROUGH_VERSION,
+  step: 0,
+  completed: false,
+  dismissed: false,
+};
 
 type InvestigationSeed = {
   targetKind: "entity" | "finding" | "observation" | "artifact" | "topic";
@@ -174,6 +189,7 @@ export function LiveResearchApp({
 }: LiveResearchAppProps) {
   const dark = useShellDarkMode(defaultTheme);
   const initialized = useRef(false);
+  const walkthroughAutoOpened = useRef(false);
   const [view, setView] = useState<ResearchView>(() => navigationStore?.readView() ?? initialView);
   const [sidebarOpen, setSidebarOpen] = useState(false);
   const [workspaces, setWorkspaces] = useState<Workspace[]>([]);
@@ -200,11 +216,14 @@ export function LiveResearchApp({
   const [programDialog, setProgramDialog] = useState(false);
   const [programActivity, setProgramActivity] = useState<{ program: ResearchProgram; frontier: DiscoveryFrontierEntry[] } | null>(null);
   const [ruleEditor, setRuleEditor] = useState<ProjectPolicyRule | "new" | null>(null);
+  const [walkthroughOpen, setWalkthroughOpen] = useState(false);
+  const [walkthroughLoaded, setWalkthroughLoaded] = useState(false);
+  const [walkthroughProgress, setWalkthroughProgress] = useState<ResearchWalkthroughProgress>(defaultWalkthroughProgress);
   const [localToasts, setLocalToasts] = useState<string[]>([]);
 
   const modalOpen = Boolean(
     workspaceDialog || projectDialog || projectDeletion || taskDialog || investigationSeed ||
-    programDialog || programActivity || ruleEditor || opportunityDetail,
+    programDialog || programActivity || ruleEditor || opportunityDetail || walkthroughOpen,
   );
 
   useLayoutEffect(() => {
@@ -230,6 +249,22 @@ export function LiveResearchApp({
   const endOperation = () => {
     setBusy(false);
     setOperationMessage("");
+  };
+
+  const saveWalkthroughProgress = (next: ResearchWalkthroughProgress) => {
+    setWalkthroughProgress(next);
+    void selectionStore?.writeWalkthroughProgress?.(next).catch(() => undefined);
+  };
+
+  const openWalkthrough = () => {
+    setSidebarOpen(false);
+    setWalkthroughProgress((current) => current.completed ? { ...current, step: 0 } : current);
+    setWalkthroughOpen(true);
+  };
+
+  const closeWalkthrough = () => {
+    setWalkthroughOpen(false);
+    if (!walkthroughProgress.completed) saveWalkthroughProgress({ ...walkthroughProgress, dismissed: true });
   };
 
   const selectedWorkspace = workspaces.find((workspace) => workspace.id === workspaceId) ?? null;
@@ -325,10 +360,24 @@ export function LiveResearchApp({
     setLoading(true);
     setError("");
     try {
-      const available = await api.listWorkspaces();
+      const [available, storedWalkthrough] = await Promise.all([
+        api.listWorkspaces(),
+        selectionStore?.readWalkthroughProgress?.().catch(() => null) ?? Promise.resolve(null),
+      ]);
+      const nextWalkthrough = storedWalkthrough?.version === RESEARCH_WALKTHROUGH_VERSION ? {
+        ...storedWalkthrough,
+        step: Math.min(Math.max(storedWalkthrough.step, 0), RESEARCH_WALKTHROUGH_STEP_COUNT - 1),
+      } : defaultWalkthroughProgress;
+      setWalkthroughProgress(nextWalkthrough);
+      setWalkthroughLoaded(true);
       setWorkspaces(available);
       if (available.length === 0) {
-        setWorkspaceDialog(true);
+        if (!nextWalkthrough.completed && !nextWalkthrough.dismissed) {
+          walkthroughAutoOpened.current = true;
+          setWalkthroughOpen(true);
+        } else {
+          setWorkspaceDialog(true);
+        }
         return;
       }
       const [storedWorkspace, storedProject] = await Promise.all([
@@ -339,6 +388,7 @@ export function LiveResearchApp({
       await loadWorkspace(workspace.id, storedProject);
     } catch (caught) {
       setError(messageOf(caught));
+      setWalkthroughLoaded(true);
     } finally {
       setLoading(false);
     }
@@ -349,6 +399,13 @@ export function LiveResearchApp({
     initialized.current = true;
     void bootstrap();
   }, []);
+
+  useEffect(() => {
+    if (!walkthroughLoaded || loading || modalOpen || walkthroughAutoOpened.current) return;
+    if (walkthroughProgress.completed || walkthroughProgress.dismissed) return;
+    walkthroughAutoOpened.current = true;
+    setWalkthroughOpen(true);
+  }, [loading, modalOpen, walkthroughLoaded, walkthroughProgress.completed, walkthroughProgress.dismissed]);
 
   useEffect(() => {
     if (!navigationStore) return;
@@ -664,6 +721,35 @@ export function LiveResearchApp({
     finally { setLoading(false); }
   };
 
+  const changeWalkthroughStep = (step: number) => {
+    saveWalkthroughProgress({
+      ...walkthroughProgress,
+      step: Math.min(Math.max(step, 0), RESEARCH_WALKTHROUGH_STEP_COUNT - 1),
+      dismissed: false,
+    });
+  };
+
+  const completeWalkthrough = () => {
+    saveWalkthroughProgress({
+      version: RESEARCH_WALKTHROUGH_VERSION,
+      step: RESEARCH_WALKTHROUGH_STEP_COUNT - 1,
+      completed: true,
+      dismissed: true,
+    });
+    setWalkthroughOpen(false);
+    notify("Research guide completed");
+  };
+
+  const openWalkthroughView = (nextView: ResearchView) => {
+    setWalkthroughOpen(false);
+    if (!walkthroughProgress.completed) saveWalkthroughProgress({ ...walkthroughProgress, dismissed: true });
+    if ((!workspaceId && nextView === "projects") || (!selectedProject && nextView !== "overview" && nextView !== "projects")) {
+      openProjectCreation();
+      return;
+    }
+    changeView(nextView);
+  };
+
   const latestRun = live.runs[0] ?? null;
   const closeActiveModal = () => {
     if (workspaceDialog) return;
@@ -675,6 +761,7 @@ export function LiveResearchApp({
     else if (programActivity) setProgramActivity(null);
     else if (opportunityDetail) setOpportunityDetail(null);
     else if (investigationSeed) setInvestigationSeed(null);
+    else if (walkthroughOpen) closeWalkthrough();
   };
   const modalDismissible = !workspaceDialog && !(busy && Boolean(projectDeletion || ruleEditor));
 
@@ -689,6 +776,7 @@ export function LiveResearchApp({
         </div>
         <nav className="nav-stack" aria-label="Primary navigation">
           {navigation.map(([key, label, icon]) => <button className={`nav-item ${view === key ? "active" : ""}`} onClick={() => changeView(key)} key={key}><Icon name={icon}/><span>{label}</span>{key === "sources" && numeric(selectedProject?.task_count) > 0 ? <b>{formatCount(selectedProject?.task_count)}</b> : key === "signals" && numeric(selectedProject?.artifact_count) > 0 ? <i>{formatCount(selectedProject?.artifact_count)}</i> : null}</button>)}
+          <button className="nav-item guide-nav-item" onClick={openWalkthrough}><Icon name="report"/><span>Research guide</span>{!walkthroughProgress.completed ? <i>{walkthroughProgress.step + 1}/{RESEARCH_WALKTHROUGH_STEP_COUNT}</i> : <Icon name="check"/>}</button>
         </nav>
         <div className="sidebar-actions">
           <button className="button primary sidebar-new-research" onClick={() => { setSidebarOpen(false); selectedProject ? setTaskDialog(true) : openProjectCreation(); }}><Icon name="plus"/>{selectedProject ? "New task" : "New project"}</button>
@@ -815,8 +903,17 @@ export function LiveResearchApp({
         window.setTimeout(() => void refreshProject().catch(() => undefined), 8000);
       } catch (caught) { setError(messageOf(caught)); } finally { endOperation(); }
     }}/>}
+    {walkthroughOpen && <ResearchWalkthrough
+      step={walkthroughProgress.step}
+      hasProject={Boolean(selectedProject)}
+      onStep={changeWalkthroughStep}
+      onClose={closeWalkthrough}
+      onComplete={completeWalkthrough}
+      onOpenView={openWalkthroughView}
+    />}
     {operationMessage && <OperationStatus message={operationMessage}/>}
     </ModalLayer>
+    {walkthroughLoaded && !walkthroughProgress.completed && !modalOpen ? <button className="walkthrough-resume" onClick={openWalkthrough}><span><Icon name="report"/></span><strong>Research guide</strong><small>Step {walkthroughProgress.step + 1} of {RESEARCH_WALKTHROUGH_STEP_COUNT}</small></button> : null}
     <div className="toast-region" aria-live="polite">{localToasts.map((toast, index) => <div className="toast" key={`${toast}-${index}`}><Icon name="check"/><span>{toast}</span></div>)}</div>
   </div>;
 }

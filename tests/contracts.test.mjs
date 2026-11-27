@@ -66,3 +66,23 @@ test("research loading and mobile navigation remain visible and contained", asyn
   assert.match(styles, /\.operation-status/);
   assert.match(styles, /\.question-row-spinner/);
 });
+
+test("the research guide is detailed, resumable, and stored by the shell", async () => {
+  const [moduleSource, liveAppSource, walkthroughSource, styles] = await Promise.all([
+    readFile("src/index.ts", "utf8"),
+    readFile("src/live-research-app.tsx", "utf8"),
+    readFile("src/research-walkthrough.tsx", "utf8"),
+    readFile("src/signal.css", "utf8"),
+  ]);
+  assert.match(moduleSource, /runtime\.services\.storage\.get<string>\("research:walkthrough-progress"\)/);
+  assert.match(moduleSource, /runtime\.services\.storage\.set\("research:walkthrough-progress"/);
+  assert.doesNotMatch(`${moduleSource}\n${liveAppSource}\n${walkthroughSource}`, /localStorage|sessionStorage/);
+  assert.match(liveAppSource, /Research guide/);
+  assert.match(liveAppSource, /walkthrough-resume/);
+  assert.match(walkthroughSource, /Configure the first collection task/);
+  assert.match(walkthroughSource, /Configure the rules that promote findings/);
+  assert.match(walkthroughSource, /Ask focused questions of the collected evidence/);
+  assert.match(walkthroughSource, /Run, refine, and expand until the signal is useful/);
+  assert.match(styles, /\.walkthrough-dialog\.research-dialog\.modal-open/);
+  assert.match(styles, /height:\s*100dvh/);
+});
