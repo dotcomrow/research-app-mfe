@@ -15,7 +15,7 @@ const runtime = [
 assertValidModuleManifest(manifest);
 if (manifest.identity.moduleKey !== definition.module_key || manifest.identity.moduleKey !== seed.module_key) throw new Error("Module key must match the contract, compatibility definition, and Directus seed.");
 if (manifest.execution.entry !== "./mfe-research-intelligence.js" || manifest.execution.exportName !== "contractModuleDefinition") throw new Error("Contract execution entry or export name is incorrect.");
-if (manifest.contract.supported.minimum !== "1.5.0" || definition.contract_version !== "1.5.0") throw new Error("Research MFE must require shell contract protocol 1.5.0.");
+if (manifest.contract.supported.minimum !== "1.7.0" || definition.contract_version !== "1.7.0") throw new Error("Research MFE must require shell contract protocol 1.7.0.");
 const graphqlCapability = manifest.capabilities.find((capability) => capability.name === "graphql");
 if (graphqlCapability?.level !== "required" || !graphqlCapability?.configuration?.targets?.includes("platform-graphql")) throw new Error("Research MFE must use the shell-owned platform GraphQL target.");
 if (manifest.capabilities.some((capability) => capability.name === "http")) throw new Error("Research MFE must not declare a browser HTTP path to the private Gravitee runtime.");

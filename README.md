@@ -34,8 +34,9 @@ Production artifacts are written to `dist/`: the JavaScript bundle and source ma
 - Module key: `mfe-research-intelligence`
 - Component type: `mfe.research.intelligence`
 - Required Google group / Suncoast membership role: `research_application_users`
-- Shell contract package: `@dotcomrow/shell-contract` 0.8.0
-- Contract protocol: 1.5.0 through the next major version
+- Shell contract package: `@dotcomrow/shell-contract` 0.9.0
+- Account preferences use `runtime.services.preferences` under `applications.research`; the legacy shell-storage record is migrated on first use.
+- Contract protocol: 1.7.0 through the next major version
 
 The shell loads the `contractModuleDefinition` export declared by `module.contract.json`. The UI mounts inside a Shadow DOM boundary so its styles stay isolated from the PWA shell.
 

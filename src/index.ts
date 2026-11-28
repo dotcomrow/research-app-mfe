@@ -11,7 +11,8 @@ import { isResearchView } from "./research-navigation";
 import type { ResearchView } from "./signal-app";
 import type { ResearchWalkthroughProgress } from "./research-walkthrough";
 import { GUIDED_SETUP_VERSION, type GuidedSetupProgress, type GuidedSetupStage } from "./guided-research-setup";
-import { parseResearchPreferences } from "./research-preferences";
+import { parseResearchPreferences, researchPreferencesJson } from "./research-preferences";
+import { createScopedPreferences } from "./scoped-preferences";
 
 function hasCapability(runtime: ShellRuntimeV1, name: string): boolean {
   return runtime.capabilities.some((capability) => capability.name === name && capability.available !== false);
@@ -88,6 +89,11 @@ function optionsFor(runtime: ShellRuntimeV1, props: JsonObject): ResearchAppOpti
     },
   } : undefined;
   const navigationView = navigationStore?.readView();
+  const storageAvailable = hasCapability(runtime, "storage");
+  const preferenceStore = hasCapability(runtime, "preferences")
+    ? createScopedPreferences(runtime.services.preferences, ["applications", "research"])
+    : null;
+  let preferenceWriteChain: Promise<void> = Promise.resolve();
   return {
     initialView: navigationView ?? (isResearchView(requestedView) ? requestedView : "overview"),
     defaultTheme: requestedTheme === "light" || requestedTheme === "dark" ? requestedTheme : "auto",
@@ -95,47 +101,71 @@ function optionsFor(runtime: ShellRuntimeV1, props: JsonObject): ResearchAppOpti
     workspaceName: stringProp(props, "workspaceName", "Research workspace"),
     api: hasCapability(runtime, "graphql") ? createResearchApiClient(runtime) : undefined,
     navigationStore,
-    selectionStore: hasCapability(runtime, "storage") ? {
+    selectionStore: storageAvailable || preferenceStore ? {
       async readWorkspaceId() {
+        if (!storageAvailable) return null;
         const result = await runtime.services.storage.get<string>("research:selected-workspace");
         return result.ok && typeof result.value?.value === "string" ? result.value.value : null;
       },
       async writeWorkspaceId(value) {
+        if (!storageAvailable) return;
         await runtime.services.storage.set("research:selected-workspace", value, { sensitivity: "private" });
       },
       async readProjectId() {
+        if (!storageAvailable) return null;
         const result = await runtime.services.storage.get<string>("research:selected-project");
         return result.ok && typeof result.value?.value === "string" ? result.value.value : null;
       },
       async writeProjectId(value) {
+        if (!storageAvailable) return;
         await runtime.services.storage.set("research:selected-project", value, { sensitivity: "private" });
       },
       async readWalkthroughProgress() {
+        if (!storageAvailable) return null;
         const result = await runtime.services.storage.get<string>("research:walkthrough-progress");
         return result.ok ? parseWalkthroughProgress(result.value?.value) : null;
       },
       async writeWalkthroughProgress(value) {
+        if (!storageAvailable) return;
         await runtime.services.storage.set("research:walkthrough-progress", JSON.stringify(value), { sensitivity: "private" });
       },
       async readGuidedSetupProgress() {
+        if (!storageAvailable) return null;
         const result = await runtime.services.storage.get<string>("research:guided-setup-progress");
         return result.ok ? parseGuidedSetupProgress(result.value?.value) : null;
       },
       async writeGuidedSetupProgress(value) {
+        if (!storageAvailable) return;
         await runtime.services.storage.set("research:guided-setup-progress", JSON.stringify(value), { sensitivity: "private" });
       },
       async readPreferences() {
-        const result = await runtime.services.storage.get<string>("research:preferences");
-        if (!result.ok) throw new Error(`Unable to read Research preferences: ${result.error.message}`);
-        const raw = result.value?.value;
-        if (raw === undefined || raw === null) return null;
-        const preferences = parseResearchPreferences(raw);
-        if (!preferences) throw new Error("Unable to read Research preferences: the saved value is invalid.");
+        if (!preferenceStore) throw new Error("The shell preferences capability is unavailable.");
+        const remote = await preferenceStore.read();
+        if (remote) {
+          const preferences = parseResearchPreferences(remote);
+          if (!preferences) throw new Error("Unable to read Research preferences: the saved value is invalid.");
+          return preferences;
+        }
+        if (!storageAvailable) return null;
+        const legacy = await runtime.services.storage.get<string>("research:preferences");
+        if (!legacy.ok) throw new Error(`Unable to read legacy Research preferences: ${legacy.error.message}`);
+        const preferences = parseResearchPreferences(legacy.value?.value);
+        if (!preferences) return null;
+        await preferenceStore.write(researchPreferencesJson(preferences));
+        const removed = await runtime.services.storage.delete("research:preferences");
+        if (!removed.ok) runtime.services.telemetry.error(removed.error, {
+          capability: "storage",
+          action: "delete-migrated-research-preferences",
+        });
         return preferences;
       },
       async writePreferences(value) {
-        const result = await runtime.services.storage.set("research:preferences", JSON.stringify(value), { sensitivity: "private" });
-        if (!result.ok) throw new Error(`Unable to save Research preferences: ${result.error.message}`);
+        if (!preferenceStore) throw new Error("The shell preferences capability is unavailable.");
+        const write = preferenceWriteChain
+          .catch(() => undefined)
+          .then(() => preferenceStore.write(researchPreferencesJson(value)));
+        preferenceWriteChain = write;
+        await write;
       },
     } : undefined,
     onNotify: hasCapability(runtime, "toasts")
@@ -217,6 +247,8 @@ export function createContractModuleDefinition(): ModuleDefinitionV1 {
               dataMode: hasCapability(runtime, "graphql") ? "research-api" : "prototype-fixtures",
               researchGraphqlTarget: hasCapability(runtime, "graphql") ? "platform-graphql" : "unavailable",
               researchGraphqlTransport: hasCapability(runtime, "graphql") ? "shell-shared-websocket" : "unavailable",
+              preferencesSource: "runtime.services.preferences:applications.research",
+              preferencesAvailable: hasCapability(runtime, "preferences"),
               browserSubscriptionTransportOwner: "shell",
               styleBoundary: "shadow-dom",
             },

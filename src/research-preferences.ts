@@ -21,9 +21,9 @@ export const defaultResearchPreferences: ResearchPreferences = {
 const fontSizes = new Set<ResearchFontSize>(["standard", "large", "extra-large"]);
 
 export function parseResearchPreferences(value: unknown): ResearchPreferences | null {
-  if (typeof value !== "string") return null;
   try {
-    const parsed = JSON.parse(value) as Partial<ResearchPreferences>;
+    const parsed = (typeof value === "string" ? JSON.parse(value) : value) as Partial<ResearchPreferences>;
+    if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) return null;
     if ((parsed.version !== undefined && parsed.version !== 1) || typeof parsed.guidedSetupEnabled !== "boolean") return null;
     return {
       version: 1,
@@ -35,4 +35,14 @@ export function parseResearchPreferences(value: unknown): ResearchPreferences | 
   } catch {
     return null;
   }
+}
+
+export function researchPreferencesJson(value: ResearchPreferences): Record<string, string | number | boolean> {
+  return {
+    version: value.version,
+    guidedSetupEnabled: value.guidedSetupEnabled,
+    interfaceFontSize: value.interfaceFontSize,
+    contentFontSize: value.contentFontSize,
+    dialogFontSize: value.dialogFontSize,
+  };
 }

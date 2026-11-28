@@ -143,8 +143,9 @@ test("the research guide is detailed, resumable, and stored by the shell", async
 });
 
 test("research preferences persist guide visibility and readable font sizes", async () => {
-  const [moduleSource, navigationSource, preferencesSource, liveAppSource, signalAppSource, styles] = await Promise.all([
+  const [moduleSource, scopedSource, navigationSource, preferencesSource, liveAppSource, signalAppSource, styles] = await Promise.all([
     readFile("src/index.ts", "utf8"),
+    readFile("src/scoped-preferences.ts", "utf8"),
     readFile("src/research-navigation.ts", "utf8"),
     readFile("src/research-preferences.ts", "utf8"),
     readFile("src/live-research-app.tsx", "utf8"),
@@ -152,8 +153,12 @@ test("research preferences persist guide visibility and readable font sizes", as
     readFile("src/signal.css", "utf8"),
   ]);
   assert.match(moduleSource, /runtime\.services\.storage\.get<string>\("research:preferences"\)/);
-  assert.match(moduleSource, /runtime\.services\.storage\.set\("research:preferences"/);
-  assert.match(moduleSource, /Unable to save Research preferences/);
+  assert.doesNotMatch(moduleSource, /runtime\.services\.storage\.set\("research:preferences"/);
+  assert.match(moduleSource, /runtime\.services\.preferences/);
+  assert.match(moduleSource, /\["applications", "research"\]/);
+  assert.match(scopedSource, /service\.set\(path, value\)/);
+  assert.match(scopedSource, /service\.create\(initialDocument\(scope, value\)\)/);
+  assert.match(scopedSource, /Unable to save preferences/);
   assert.match(moduleSource, /the saved value is invalid/);
   assert.match(navigationSource, /"settings"/);
   assert.match(preferencesSource, /USER_PREFERENCES_OPEN_EVENT\s*=\s*"suncoast:user-preferences:open"/);

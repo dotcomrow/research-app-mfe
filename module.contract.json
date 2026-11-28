@@ -1,10 +1,10 @@
 {
-  "$schema": "https://raw.githubusercontent.com/dotcomrow/cloudflare-shell-template-app/shell-contract-v0.8.0/packages/shell-contract/schemas/module-manifest.schema.json",
+  "$schema": "https://raw.githubusercontent.com/dotcomrow/cloudflare-shell-template-app/shell-contract-v0.9.0/packages/shell-contract/schemas/module-manifest.schema.json",
   "kind": "suncoast.module",
   "manifestVersion": "1.0",
   "contract": {
     "name": "@dotcomrow/shell-contract",
-    "supported": { "minimum": "1.5.0", "maximumExclusive": "2.0.0" }
+    "supported": { "minimum": "1.7.0", "maximumExclusive": "2.0.0" }
   },
   "identity": {
     "moduleKey": "mfe-research-intelligence",
@@ -27,10 +27,15 @@
     { "name": "toasts", "level": "optional", "reason": "Presents transient research workflow feedback through the shell-owned toast host." },
     { "name": "network", "level": "optional", "reason": "Supports deliberate connected and degraded research states." },
     {
+      "name": "preferences",
+      "level": "required",
+      "reason": "Persists account-scoped Research preferences through the shared shell facade without accepting a caller-supplied user ID."
+    },
+    {
       "name": "storage",
       "level": "optional",
-      "reason": "Persists user view preferences and draft research state through shell-owned private storage.",
-      "configuration": { "namespaces": ["research-preferences", "research-drafts"], "sensitivity": "private", "storageOwner": "shell" }
+      "reason": "Persists device-local selections, walkthrough progress, and draft research state through shell-owned private storage.",
+      "configuration": { "namespaces": ["research-device-state", "research-drafts"], "sensitivity": "private", "storageOwner": "shell" }
     },
     {
       "name": "graphql",

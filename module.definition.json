@@ -1,5 +1,5 @@
 {
-  "contract_version": "1.5.0",
+  "contract_version": "1.7.0",
   "module_key": "mfe-research-intelligence",
   "provider": "mfe",
   "component_type": "mfe.research.intelligence",
@@ -48,7 +48,7 @@
     "commands_in": []
   },
   "compatibility": {
-    "min_host_contract_version": "1.5.0",
+    "min_host_contract_version": "1.7.0",
     "max_host_contract_version_exclusive": "2.0.0",
     "contract_package": "@dotcomrow/shell-contract"
   }
