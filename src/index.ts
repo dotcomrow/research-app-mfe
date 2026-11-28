@@ -93,7 +93,7 @@ function optionsFor(runtime: ShellRuntimeV1, props: JsonObject): ResearchAppOpti
   const preferenceStore = hasCapability(runtime, "preferences")
     ? createScopedPreferences(runtime.services.preferences, ["applications", "research"])
     : null;
-  let preferenceWriteChain: Promise<void> = Promise.resolve();
+  let preferenceWriteChain: Promise<unknown> = Promise.resolve();
   return {
     initialView: navigationView ?? (isResearchView(requestedView) ? requestedView : "overview"),
     defaultTheme: requestedTheme === "light" || requestedTheme === "dark" ? requestedTheme : "auto",
@@ -163,9 +163,14 @@ function optionsFor(runtime: ShellRuntimeV1, props: JsonObject): ResearchAppOpti
         if (!preferenceStore) throw new Error("The shell preferences capability is unavailable.");
         const write = preferenceWriteChain
           .catch(() => undefined)
-          .then(() => preferenceStore.write(researchPreferencesJson(value)));
+          .then(async () => {
+            const reloaded = await preferenceStore.write(researchPreferencesJson(value));
+            const preferences = parseResearchPreferences(reloaded);
+            if (!preferences) throw new Error("Unable to reload Research preferences after saving.");
+            return preferences;
+          });
         preferenceWriteChain = write;
-        await write;
+        return write;
       },
     } : undefined,
     onNotify: hasCapability(runtime, "toasts")

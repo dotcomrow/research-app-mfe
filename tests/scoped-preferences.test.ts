@@ -47,11 +47,14 @@ test("sets the scoped JSON pointer without replacing other applications", async 
   const scoped = createScopedPreferences(service({
     async set(path, value) {
       calls.push([path, value]);
-      return { ok: true, value: { userId: "github:1", preferences: {} } };
+      return {
+        ok: true,
+        value: { userId: "github:1", preferences: { applications: { research: value } } },
+      };
     },
   }), ["applications", "research"]);
 
-  await scoped.write({ theme: "light" });
+  assert.deepEqual(await scoped.write({ theme: "light" }), { theme: "light" });
   assert.deepEqual(calls, [["/applications/research", { theme: "light" }]]);
 });
 
@@ -82,7 +85,10 @@ test("retries the scoped update when another app creates the document first", as
       setCount += 1;
       return setCount === 1
         ? { ok: false, error: { code: "NOT_FOUND", message: "missing", retryable: false } }
-        : { ok: true, value: { userId: "github:1", preferences: value as JsonObject } };
+        : {
+            ok: true,
+            value: { userId: "github:1", preferences: { applications: { research: value } } },
+          };
     },
     async create() {
       return { ok: false, error: { code: "CONFLICT", message: "created concurrently", retryable: false } };

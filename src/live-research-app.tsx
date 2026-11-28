@@ -65,7 +65,7 @@ export type ResearchSelectionStore = {
   readGuidedSetupProgress?(): Promise<GuidedSetupProgress | null>;
   writeGuidedSetupProgress?(value: GuidedSetupProgress): Promise<void>;
   readPreferences?(): Promise<ResearchPreferences | null>;
-  writePreferences?(value: ResearchPreferences): Promise<void>;
+  writePreferences?(value: ResearchPreferences): Promise<ResearchPreferences>;
 };
 
 type LiveResearchAppProps = {
@@ -573,10 +573,14 @@ export function LiveResearchApp({
   const saveResearchPreferences = (next: ResearchPreferences) => {
     const previous = researchPreferences;
     setResearchPreferences(next);
-    void selectionStore?.writePreferences?.(next).catch((caught) => {
-      setResearchPreferences((current) => current === next ? previous : current);
-      setError(messageOf(caught));
-    });
+    void selectionStore?.writePreferences?.(next)
+      .then((reloaded) => {
+        setResearchPreferences((current) => current === next ? reloaded : current);
+      })
+      .catch((caught) => {
+        setResearchPreferences((current) => current === next ? previous : current);
+        setError(messageOf(caught));
+      });
   };
 
   const advanceGuidedSetup = (stage: GuidedSetupStage, values: Partial<GuidedSetupProgress> = {}) => {
