@@ -350,16 +350,26 @@ export type Pagination = { limit: number; offset: number; hasMore: boolean; tota
 export type PagedResult<T> = { items: T[]; pagination: Pagination };
 
 export type StorageUsageCategory = { key: string; bytes: number; recordCount: number };
+export type StorageEntitlement = {
+  planKey: string;
+  planName: string;
+  quotaBytes: number;
+  entitlementRole: string | null;
+  entitlementStatus: "assigned" | "missing";
+};
 export type StorageUsage = {
   workspaceId: string;
   planKey: string;
+  planName: string;
   quotaBytes: number;
+  entitlementRole: string | null;
+  entitlementStatus: "assigned" | "missing";
   usedBytes: number;
   availableBytes: number;
   usedPercent: number;
   warningPercent: number;
   enforcementMode: "observe" | "warn" | "block";
-  state: "ok" | "warning" | "limit_reached";
+  state: "ok" | "warning" | "limit_reached" | "unassigned";
   categories: StorageUsageCategory[];
   unmeteredExternalObjects: number;
   calculatedAt: string;
@@ -459,6 +469,8 @@ export function createResearchApiClient(runtime: ShellRuntimeV1) {
   };
 
   return {
+    getStorageEntitlement: async () =>
+      (await request<{ entitlement: StorageEntitlement }>("getStorageEntitlement")).entitlement,
     listWorkspaces: async () => (await request<{ workspaces: Workspace[] }>("listWorkspaces")).workspaces,
     createWorkspace: async (input: { workspaceKey: string; name: string }) =>
       (await request<{ workspace: Workspace }>("createWorkspace", { body: input })).workspace,

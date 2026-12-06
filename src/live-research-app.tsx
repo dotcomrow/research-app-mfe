@@ -24,6 +24,7 @@ import type {
   SourceType,
   StorageCleanupPreview,
   StorageCleanupRule,
+  StorageEntitlement,
   StorageUsage,
   Workspace,
 } from "./research-api";
@@ -489,6 +490,7 @@ export function LiveResearchApp({
   const [walkthroughProgress, setWalkthroughProgress] = useState<ResearchWalkthroughProgress>(defaultWalkthroughProgress);
   const [guidedSetup, setGuidedSetup] = useState<GuidedSetupProgress>(defaultGuidedSetupProgress);
   const [researchPreferences, setResearchPreferences] = useState<ResearchPreferences>(defaultResearchPreferences);
+  const [storageEntitlement, setStorageEntitlement] = useState<StorageEntitlement | null>(null);
   const [storageUsage, setStorageUsage] = useState<StorageUsage | null>(null);
   const [cleanupRules, setCleanupRules] = useState<StorageCleanupRule[]>([]);
   const [cleanupPreviews, setCleanupPreviews] = useState<Record<string, StorageCleanupPreview>>({});
@@ -739,12 +741,13 @@ export function LiveResearchApp({
           .then((value) => ({ ok: true as const, value }))
           .catch((error: unknown) => ({ ok: false as const, error }))
         : Promise.resolve({ ok: true as const, value: null });
-      const [available, storedWalkthrough, storedGuidedSetup, preferenceResult] = await Promise.all([
-        api.listWorkspaces(),
+      const [entitlement, storedWalkthrough, storedGuidedSetup, preferenceResult] = await Promise.all([
+        api.getStorageEntitlement(),
         selectionStore?.readWalkthroughProgress?.().catch(() => null) ?? Promise.resolve(null),
         selectionStore?.readGuidedSetupProgress?.().catch(() => null) ?? Promise.resolve(null),
         preferenceRequest,
       ]);
+      setStorageEntitlement(entitlement);
       const nextPreferences = preferenceResult.ok
         ? preferenceResult.value ?? defaultResearchPreferences
         : { ...defaultResearchPreferences, guidedSetupEnabled: false };
@@ -758,6 +761,11 @@ export function LiveResearchApp({
       const nextGuidedSetup = storedGuidedSetup?.version === GUIDED_SETUP_VERSION ? storedGuidedSetup : defaultGuidedSetupProgress;
       setGuidedSetup(nextPreferences.guidedSetupEnabled ? nextGuidedSetup : { ...nextGuidedSetup, active: false });
       setWalkthroughLoaded(true);
+      if (entitlement.entitlementStatus === "missing") {
+        setWorkspaces([]);
+        return;
+      }
+      const available = await api.listWorkspaces();
       setWorkspaces(available);
       if (available.length === 0) {
         if (nextPreferences.guidedSetupEnabled && !nextWalkthrough.completed && !nextWalkthrough.dismissed) {
@@ -791,11 +799,11 @@ export function LiveResearchApp({
   }, []);
 
   useEffect(() => {
-    if (!researchPreferences.guidedSetupEnabled || !walkthroughLoaded || loading || modalOpen || walkthroughAutoOpened.current) return;
+    if (storageEntitlement?.entitlementStatus !== "assigned" || !researchPreferences.guidedSetupEnabled || !walkthroughLoaded || loading || modalOpen || walkthroughAutoOpened.current) return;
     if (walkthroughProgress.completed || walkthroughProgress.dismissed) return;
     walkthroughAutoOpened.current = true;
     setWalkthroughOpen(true);
-  }, [loading, modalOpen, researchPreferences.guidedSetupEnabled, walkthroughLoaded, walkthroughProgress.completed, walkthroughProgress.dismissed]);
+  }, [loading, modalOpen, researchPreferences.guidedSetupEnabled, storageEntitlement?.entitlementStatus, walkthroughLoaded, walkthroughProgress.completed, walkthroughProgress.dismissed]);
 
   useEffect(() => {
     if (!navigationStore) return;
@@ -1484,6 +1492,27 @@ export function LiveResearchApp({
     {researchPreferences.guidedSetupEnabled && walkthroughLoaded && !walkthroughProgress.completed && !walkthroughProgress.dismissed && !guidedSetup.active && !modalOpen ? <button className="walkthrough-resume" onClick={openWalkthrough}><span><Icon name="report"/></span><strong>Research guide</strong><small>{guidedSetup.stage !== "workspace" ? "Resume hands-on setup" : `Step ${walkthroughProgress.step + 1} of ${RESEARCH_WALKTHROUGH_STEP_COUNT}`}</small></button> : null}
   </>;
 
+  if (storageEntitlement?.entitlementStatus === "missing") {
+    return <div ref={appRootRef} className="signal-root" data-theme={dark ? "dark" : "light"}>
+      <div className="ambient ambient-one"/><div className="ambient ambient-two"/>
+      <main className="entitlement-gate">
+        <section className="entitlement-card" aria-labelledby="storage-entitlement-title">
+          <span className="entitlement-icon"><Icon name="storage"/></span>
+          <div className="eyebrow">Research access confirmed</div>
+          <h1 id="storage-entitlement-title">Choose a storage tier to continue.</h1>
+          <p>Your Google account can sign in, but it does not currently have a Research storage subscription. A storage group is required before projects, collection tasks, or stored research become available.</p>
+          <div className="entitlement-tiers" aria-label="Available storage tiers">
+            <div><strong>1 GB</strong><span>Starter storage</span></div>
+            <div><strong>5 GB</strong><span>Expanded storage</span></div>
+            <div><strong>10 GB</strong><span>Advanced storage</span></div>
+          </div>
+          <div className="entitlement-note"><Icon name="check"/><span>Research application membership is active. Storage enrollment is still required.</span></div>
+          <button className="button primary" disabled={loading} onClick={() => void bootstrap()}><Icon name="pulse"/>{loading ? "Checking membership" : "Check membership again"}</button>
+        </section>
+      </main>
+    </div>;
+  }
+
   return <div ref={appRootRef} className="signal-root" data-theme={dark ? "dark" : "light"} data-interface-font-size={researchPreferences.interfaceFontSize} data-content-font-size={researchPreferences.contentFontSize} data-dialog-font-size={researchPreferences.dialogFontSize} data-guided-stage={researchPreferences.guidedSetupEnabled && guidedSetup.active && guidedSetup.acknowledgedStage === guidedSetup.stage ? guidedSetup.stage : undefined}>
     <div className="ambient ambient-one"/><div className="ambient ambient-two"/>
     <div className="app-shell">
@@ -1802,13 +1831,14 @@ function StorageView({ usage, rules, previews, projects, canManage, loading, onR
     <PageHead kicker="Storage control" title="Know what your research is using." description="Every logical piece of workspace data is counted once. Platform indexes, caches, replicas, and shared system data do not reduce your allowance." action={<button className="button subtle" disabled={loading} onClick={onRefresh}><Icon name="pulse"/>{loading ? "Measuring" : "Refresh usage"}</button>}/>
     <section className={`storage-summary panel ${tone}`} aria-label="Workspace storage usage">
       <div className="storage-summary-copy">
-        <span className="section-kicker">{usage?.planKey ?? "Preview"} allowance</span>
+        <span className="section-kicker">{usage?.entitlementStatus === "assigned" ? `${usage.planName} Google Groups tier` : "Storage tier required"}</span>
         <div className="storage-total"><strong>{formatStorageBytes(usage?.usedBytes ?? 0)}</strong><span>of {formatStorageBytes(usage?.quotaBytes ?? 0)}</span></div>
-        <p>{usage?.state === "limit_reached" ? "This workspace has reached its configured limit." : usage?.state === "warning" ? "Storage is approaching its configured limit." : `${formatStorageBytes(usage?.availableBytes ?? 0)} remains available.`}</p>
+        <p>{usage?.state === "unassigned" ? "No storage subscription is assigned to the workspace owner." : usage?.state === "limit_reached" ? "This workspace has reached its configured limit." : usage?.state === "warning" ? "Storage is approaching its configured limit." : `${formatStorageBytes(usage?.availableBytes ?? 0)} remains available.`}</p>
       </div>
       <div className="storage-ring" style={{ "--storage-percent": `${Math.max(2, percent)}%` } as React.CSSProperties}><strong>{Math.round(percent)}%</strong><span>used</span></div>
       <div className="storage-summary-progress"><span style={{ width: `${percent}%` }}/></div>
     </section>
+    {usage?.entitlementStatus === "missing" ? <div className="storage-warning"><Icon name="storage"/><span><strong>No Google Groups storage tier is assigned.</strong> A 1 GB, 5 GB, or 10 GB subscription group must be assigned before storage enforcement is enabled.</span></div> : null}
     {usage?.unmeteredExternalObjects ? <div className="storage-warning"><Icon name="storage"/><span><strong>{usage.unmeteredExternalObjects} external objects need a recorded size.</strong> They are visible here instead of being silently omitted from accounting.</span></div> : null}
     <div className="storage-breakdown" aria-label="Storage breakdown">
       {(usage?.categories ?? []).map((category) => {

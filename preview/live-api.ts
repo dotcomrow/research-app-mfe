@@ -1,6 +1,6 @@
 import type {
   Artifact, CollectionRun, Concept, DiscoveryFrontierEntry, Investigation, InvestigationRecipe, Observation, Opportunity, Project, ProjectDeletionImpact, ProjectPolicyRule, QuestionResult,
-  QuestionSummary, ResearchApiClient, ResearchProgram, ResearchTask, SourceType, StorageCleanupRule, StorageUsage, Workspace,
+  QuestionSummary, ResearchApiClient, ResearchProgram, ResearchTask, SourceType, StorageCleanupRule, StorageEntitlement, StorageUsage, Workspace,
 } from "../src/research-api";
 
 const now = new Date().toISOString();
@@ -166,7 +166,9 @@ const frontier: DiscoveryFrontierEntry[] = Array.from({ length: 42 }, (_, index)
 }));
 let policyRules: ProjectPolicyRule[] = [];
 const storageUsage: StorageUsage = {
-  workspaceId: workspace.id, planKey: "preview", quotaBytes: 5 * 1024 * 1024 * 1024,
+  workspaceId: workspace.id, planKey: "storage-5gb", planName: "5 GB",
+  quotaBytes: 5 * 1024 * 1024 * 1024,
+  entitlementRole: "suncoast-research-storage-5gb", entitlementStatus: "assigned",
   usedBytes: 1_384_120_320, availableBytes: 3_984_588_800, usedPercent: 25.78,
   warningPercent: 80, enforcementMode: "observe", state: "ok", unmeteredExternalObjects: 0,
   calculatedAt: now,
@@ -178,10 +180,21 @@ const storageUsage: StorageUsage = {
     { key: "activity_history", bytes: 15_728_640, recordCount: 2_418 },
   ],
 };
+const storageEntitlement: StorageEntitlement = {
+  planKey: storageUsage.planKey,
+  planName: storageUsage.planName,
+  quotaBytes: storageUsage.quotaBytes,
+  entitlementRole: storageUsage.entitlementRole,
+  entitlementStatus: storageUsage.entitlementStatus,
+};
+const previewStorageEntitlement: StorageEntitlement = new URLSearchParams(window.location.search).get("storageTier") === "missing"
+  ? { planKey: "unassigned", planName: "No tier assigned", quotaBytes: 0, entitlementRole: null, entitlementStatus: "missing" }
+  : storageEntitlement;
 let storageCleanupRules: StorageCleanupRule[] = [];
 
 export function createPreviewResearchApi(): ResearchApiClient {
   return {
+    getStorageEntitlement: async () => previewStorageEntitlement,
     listWorkspaces: async () => [workspace],
     createWorkspace: async (input) => ({ ...workspace, workspace_key: input.workspaceKey, name: input.name }),
     listProjects: async () => projects,
