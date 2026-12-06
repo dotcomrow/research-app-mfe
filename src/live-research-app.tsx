@@ -22,6 +22,9 @@ import type {
   ResearchProgram,
   ResearchTask,
   SourceType,
+  StorageCleanupPreview,
+  StorageCleanupRule,
+  StorageUsage,
   Workspace,
 } from "./research-api";
 import type { ResearchNavigationStore } from "./research-navigation";
@@ -54,6 +57,7 @@ import {
   type ResearchPreferences,
 } from "./research-preferences";
 import { Icon, type IconName, type ResearchView, type ThemeMode, useShellDarkMode } from "./signal-app";
+import { formatStorageBytes, storagePercent, storageTone } from "./storage-usage";
 
 export type ResearchSelectionStore = {
   readWorkspaceId(): Promise<string | null>;
@@ -361,6 +365,7 @@ const viewLabels: Record<ResearchView, string> = {
   investigations: "Investigations",
   reports: "Research answers",
   preferences: "Rules & tuning",
+  storage: "Storage",
   settings: "Preferences",
 };
 
@@ -484,13 +489,17 @@ export function LiveResearchApp({
   const [walkthroughProgress, setWalkthroughProgress] = useState<ResearchWalkthroughProgress>(defaultWalkthroughProgress);
   const [guidedSetup, setGuidedSetup] = useState<GuidedSetupProgress>(defaultGuidedSetupProgress);
   const [researchPreferences, setResearchPreferences] = useState<ResearchPreferences>(defaultResearchPreferences);
+  const [storageUsage, setStorageUsage] = useState<StorageUsage | null>(null);
+  const [cleanupRules, setCleanupRules] = useState<StorageCleanupRule[]>([]);
+  const [cleanupPreviews, setCleanupPreviews] = useState<Record<string, StorageCleanupPreview>>({});
+  const [cleanupRuleDialog, setCleanupRuleDialog] = useState(false);
   const [localToasts, setLocalToasts] = useState<string[]>([]);
   const appRootRef = useRef<HTMLDivElement>(null);
   const findingsScrollReturnRef = useRef<ScrollReturnState | null>(null);
   const guidedStageIntroOpen = researchPreferences.guidedSetupEnabled && guidedSetup.active && guidedSetup.acknowledgedStage !== guidedSetup.stage;
 
   const modalOpen = Boolean(
-    workspaceDialog || projectDialog || projectDeletion || taskDialog || taskEditor || taskDeletion || investigationSeed ||
+    workspaceDialog || projectDialog || projectDeletion || taskDialog || taskEditor || taskDeletion || investigationSeed || cleanupRuleDialog ||
     programDialog || programActivity || ruleEditor || opportunityDetail || walkthroughOpen || guidedStageIntroOpen,
   );
 
@@ -621,7 +630,18 @@ export function LiveResearchApp({
   const canManageProjects = selectedWorkspace?.workspace_role === "owner" || selectedWorkspace?.workspace_role === "administrator";
 
   const loadViewData = async (nextView: ResearchView, nextWorkspaceId: string, nextProjectId: string, offset = 0) => {
-    if (!nextWorkspaceId || !nextProjectId) return;
+    if (!nextWorkspaceId) return;
+    if (nextView === "storage") {
+      const [usage, rules] = await Promise.all([
+        api.getStorageUsage(nextWorkspaceId),
+        api.listStorageCleanupRules(nextWorkspaceId),
+      ]);
+      setStorageUsage(usage);
+      setCleanupRules(rules);
+      setPagination(emptyPagination);
+      return;
+    }
+    if (!nextProjectId) return;
     if (nextView === "sources") {
       const [tasks, runs] = await Promise.all([api.listTasks(nextWorkspaceId, nextProjectId), api.listRuns(nextWorkspaceId, nextProjectId, 20, offset)]);
       setLive((current) => ({ ...current, tasks, runs: runs.items }));
@@ -677,15 +697,20 @@ export function LiveResearchApp({
     setLoading(true);
     setError("");
     try {
-      const [nextProjects, nextSourceTypes, nextRecipes] = await Promise.all([
+      const [nextProjects, nextSourceTypes, nextRecipes, nextStorageUsage, nextCleanupRules] = await Promise.all([
         api.listProjects(nextWorkspaceId),
         api.listSourceTypes(nextWorkspaceId),
         api.listInvestigationRecipes(nextWorkspaceId).catch(() => [] as InvestigationRecipe[]),
+        api.getStorageUsage(nextWorkspaceId),
+        api.listStorageCleanupRules(nextWorkspaceId),
       ]);
       setWorkspaceId(nextWorkspaceId);
       setProjects(nextProjects);
       setSourceTypes(nextSourceTypes);
       setInvestigationRecipes(nextRecipes);
+      setStorageUsage(nextStorageUsage);
+      setCleanupRules(nextCleanupRules);
+      setCleanupPreviews({});
       setLive(emptyLiveState);
       setPagination(emptyPagination);
       await selectionStore?.writeWorkspaceId(nextWorkspaceId);
@@ -971,8 +996,14 @@ export function LiveResearchApp({
     setLoading(true);
     setError("");
     try {
-      const nextProjects = await api.listProjects(workspaceId);
+      const [nextProjects, nextStorageUsage, nextCleanupRules] = await Promise.all([
+        api.listProjects(workspaceId),
+        api.getStorageUsage(workspaceId),
+        api.listStorageCleanupRules(workspaceId),
+      ]);
       setProjects(nextProjects);
+      setStorageUsage(nextStorageUsage);
+      setCleanupRules(nextCleanupRules);
       await refreshProject();
       notify("Research data refreshed");
     } catch (caught) {
@@ -1198,7 +1229,7 @@ export function LiveResearchApp({
     }
     setView(nextView);
     setSidebarOpen(false);
-    if (workspaceId && projectId && nextView !== "overview" && nextView !== "projects") {
+    if (workspaceId && (projectId || nextView === "storage") && nextView !== "overview" && nextView !== "projects") {
       setLoading(true);
       setError("");
       void loadViewData(nextView, workspaceId, projectId, 0)
@@ -1429,6 +1460,8 @@ export function LiveResearchApp({
   };
 
   const latestRun = live.runs[0] ?? null;
+  const currentStoragePercent = storageUsage ? storageUsage.usedPercent ?? storagePercent(storageUsage.usedBytes, storageUsage.quotaBytes) : 0;
+  const currentStorageTone = storageTone(currentStoragePercent, storageUsage?.warningPercent ?? 80);
   const closeActiveModal = () => {
     if (workspaceDialog) return;
     if (projectDialog) setProjectDialog(false);
@@ -1441,10 +1474,11 @@ export function LiveResearchApp({
     else if (programActivity) setProgramActivity(null);
     else if (opportunityDetail) setOpportunityDetail(null);
     else if (investigationSeed) setInvestigationSeed(null);
+    else if (cleanupRuleDialog) setCleanupRuleDialog(false);
     else if (walkthroughOpen) closeWalkthrough();
     else if (guidedStageIntroOpen) hideGuidedSetup();
   };
-  const modalDismissible = !workspaceDialog && !(busy && Boolean(projectDeletion || taskEditor || taskDeletion || ruleEditor));
+  const modalDismissible = !workspaceDialog && !(busy && Boolean(projectDeletion || taskEditor || taskDeletion || ruleEditor || cleanupRuleDialog));
   const guideSurface = <>
     {researchPreferences.guidedSetupEnabled && guidedSetup.active && !modalOpen ? <GuidedSetupPanel stage={guidedSetup.stage} actionStarted={guidedSetup.actionStartedStage === guidedSetup.stage} onAction={guidedSetupAction} onHide={hideGuidedSetup} onRestart={startGuidedSetup}/> : null}
     {researchPreferences.guidedSetupEnabled && walkthroughLoaded && !walkthroughProgress.completed && !walkthroughProgress.dismissed && !guidedSetup.active && !modalOpen ? <button className="walkthrough-resume" onClick={openWalkthrough}><span><Icon name="report"/></span><strong>Research guide</strong><small>{guidedSetup.stage !== "workspace" ? "Resume hands-on setup" : `Step ${walkthroughProgress.step + 1} of ${RESEARCH_WALKTHROUGH_STEP_COUNT}`}</small></button> : null}
@@ -1467,18 +1501,25 @@ export function LiveResearchApp({
           <button className={`button primary sidebar-new-research ${selectedProject ? "guided-task-action" : "guided-project-action"}`} onClick={() => { setSidebarOpen(false); selectedProject ? setTaskDialog(true) : openProjectCreation(); }}><Icon name="plus"/>{selectedProject ? "New task" : "New project"}</button>
           <button className="button sidebar-search" onClick={() => { setSidebarOpen(false); void refresh(); }} aria-label="Refresh research" title="Refresh research"><Icon name="pulse"/></button>
         </div>
-        <div className="ingest-card"><div className="ingest-head"><span>Latest collection</span>{latestRun ? <Status value={latestRun.status}/> : <Status value="not-run"/>}</div><div className="ingest-value"><strong>{formatCount(selectedProject?.artifact_count)}</strong><span>collected artifacts</span></div><div className="progress"><span style={{ width: `${Math.min(100, live.tasks.length === 0 ? 0 : (live.tasks.filter((task) => task.latest_run_status === "succeeded").length / live.tasks.length) * 100)}%` }}/></div><div className="ingest-meta"><span>{live.tasks.length} tasks</span><span>{latestRun ? formatTime(latestRun.requested_at) : "Ready"}</span></div></div>
+        <div className="sidebar-status-stack">
+          <div className="ingest-card"><div className="ingest-head"><span>Latest collection</span>{latestRun ? <Status value={latestRun.status}/> : <Status value="not-run"/>}</div><div className="ingest-value"><strong>{formatCount(selectedProject?.artifact_count)}</strong><span>collected artifacts</span></div><div className="progress"><span style={{ width: `${Math.min(100, live.tasks.length === 0 ? 0 : (live.tasks.filter((task) => task.latest_run_status === "succeeded").length / live.tasks.length) * 100)}%` }}/></div><div className="ingest-meta"><span>{live.tasks.length} tasks</span><span>{latestRun ? formatTime(latestRun.requested_at) : "Ready"}</span></div></div>
+          <button className={`storage-card ${currentStorageTone}`} onClick={() => changeView("storage")} aria-label={`Open storage management. ${formatStorageBytes(storageUsage?.usedBytes ?? 0)} of ${formatStorageBytes(storageUsage?.quotaBytes ?? 0)} used.`}>
+            <span className="storage-card-head"><span><Icon name="storage"/> Storage</span><strong>{Math.round(currentStoragePercent)}%</strong></span>
+            <span className="storage-progress"><span style={{ width: `${currentStoragePercent}%` }}/></span>
+            <span className="storage-card-meta"><span>{formatStorageBytes(storageUsage?.usedBytes ?? 0)} used</span><span>{formatStorageBytes(storageUsage?.quotaBytes ?? 0)} limit</span></span>
+          </button>
+        </div>
       </aside>
 
       <button className={`sidebar-backdrop ${sidebarOpen ? "open" : ""}`} onClick={() => setSidebarOpen(false)} aria-label="Close research menu" aria-hidden={!sidebarOpen} tabIndex={sidebarOpen ? 0 : -1}/>
 
       <main className="main-area">
-        <header className="topbar"><button className="icon-button mobile-only" onClick={() => setSidebarOpen(true)} aria-label="Open menu" aria-expanded={sidebarOpen} aria-controls="research-navigation"><Icon name="menu"/></button><div className="breadcrumbs"><span>Research</span><i>/</i><strong>{viewLabels[view]}</strong></div><div className="topbar-actions"><span className={`connection-state ${error ? "error" : ""}`}><i/>{error ? "Needs attention" : "Backend connected"}</span><button className="button subtle" disabled={loading} onClick={() => void refresh()}><Icon name="pulse"/>{loading ? "Loading" : "Refresh"}</button></div><div className="shell-control-reserve" aria-hidden="true"/></header>
+        <header className="topbar"><button className="icon-button mobile-only" onClick={() => setSidebarOpen(true)} aria-label="Open menu" aria-expanded={sidebarOpen} aria-controls="research-navigation"><Icon name="menu"/></button><div className="breadcrumbs"><span>Research</span><i>/</i><strong>{viewLabels[view]}</strong></div><button className={`mobile-storage-chip mobile-only ${currentStorageTone}`} onClick={() => changeView("storage")} aria-label="Open storage management"><Icon name="storage"/><span>{Math.round(currentStoragePercent)}%</span></button><div className="topbar-actions"><span className={`connection-state ${error ? "error" : ""}`}><i/>{error ? "Needs attention" : "Backend connected"}</span><button className="button subtle" disabled={loading} onClick={() => void refresh()}><Icon name="pulse"/>{loading ? "Loading" : "Refresh"}</button></div><div className="shell-control-reserve" aria-hidden="true"/></header>
         <div className="context-bar" aria-label="Research context"><label><span>Workspace</span><select value={workspaceId} onChange={(event) => void loadWorkspace(event.target.value)}>{workspaces.map((workspace) => <option value={workspace.id} key={workspace.id}>{workspaceOptionLabel(workspace, workspaces)}</option>)}</select></label><label><span>Project</span>{projects.length > 0 ? <select value={projectId} onChange={(event) => void chooseProject(event.target.value)}>{projects.map((project) => <option value={project.id} key={project.id}>{project.name}</option>)}</select> : <button className="text-link" onClick={openProjectCreation}>Create a project</button>}</label></div>
         <section className="page-content" aria-busy={loading}>
           {error && <div className="error-banner"><strong>Research request failed</strong><span>{error}</span><button onClick={() => setError("")} aria-label="Dismiss error"><Icon name="close"/></button></div>}
           {loading && <ResearchLoading initial={!selectedProject}/>}
-          {!selectedProject && !loading && view !== "settings" ? <EmptyProject onCreate={openProjectCreation}/> : null}
+          {!selectedProject && !loading && !["settings", "projects", "storage"].includes(view) ? <EmptyProject onCreate={openProjectCreation}/> : null}
           {selectedProject && view === "overview" ? <Overview project={selectedProject} live={live} onNewTask={() => setTaskDialog(true)} onViewTasks={() => changeView("sources")}/> : null}
           {view === "projects" ? <Projects projects={projects} selectedId={projectId} canDelete={canManageProjects} busy={busy} onSelect={(id) => void chooseProject(id)} onCreate={openProjectCreation} onDelete={(project) => void openProjectDeletion(project)}/> : null}
           {selectedProject && view === "sources" ? <Tasks tasks={live.tasks} runs={live.runs} busy={busy} canDelete={canManageProjects} onCreate={() => setTaskDialog(true)} onRun={(task) => void runTask(task)} onToggle={(task) => void toggleTask(task)} onEdit={setTaskEditor} onDelete={setTaskDeletion}/> : null}
@@ -1488,6 +1529,7 @@ export function LiveResearchApp({
           {selectedProject && view === "investigations" ? <Investigations investigations={live.investigations} onCreate={() => openInvestigation()}/> : null}
           {selectedProject && view === "reports" ? <Answers questions={live.questions} active={answer} pending={pendingQuestion} loadingQuestion={loadingQuestion} busy={busy} guidedQuestion={guidedSetup.active && guidedSetup.stage === "question" && guidedSetup.projectId === selectedProject.id ? GUIDED_QUESTION : undefined} onAsk={(question) => void ask(question)} onOpen={(id) => void openQuestion(id)}/> : null}
           {selectedProject && view === "preferences" ? <PolicyRules rules={live.policyRules} canManage={canManageProjects} busy={busy} onCreate={() => setRuleEditor("new")} onReevaluate={() => void reevaluateEvidence()} onEdit={(rule) => setRuleEditor(rule)} onToggle={async (rule) => { beginOperation(`${rule.status === "active" ? "Disabling" : "Enabling"} ${rule.name}`); setError(""); try { await api.updateProjectPolicyRule(workspaceId, selectedProject.id, rule.id, { expectedVersion: rule.version, status: rule.status === "active" ? "disabled" : "active" }); await refreshProject(); notify(`${rule.name} ${rule.status === "active" ? "disabled" : "enabled"}`); } catch (caught) { setError(messageOf(caught)); } finally { endOperation(); } }} onDelete={async (rule) => { beginOperation(`Deleting ${rule.name}`); setError(""); try { await api.deleteProjectPolicyRule(workspaceId, selectedProject.id, rule.id, rule.version); await refreshProject(); notify(`${rule.name} deleted`); } catch (caught) { setError(messageOf(caught)); } finally { endOperation(); } }}/> : null}
+          {view === "storage" ? <StorageView usage={storageUsage} rules={cleanupRules} previews={cleanupPreviews} projects={projects} canManage={canManageProjects} loading={loading} onRefresh={() => void loadViewData("storage", workspaceId, projectId)} onCreate={() => setCleanupRuleDialog(true)} onPreview={async (rule) => { beginOperation(`Calculating ${rule.name}`); setError(""); try { const preview = await api.previewStorageCleanupRule(workspaceId, rule.id); setCleanupPreviews((items) => ({ ...items, [rule.id]: preview })); } catch (caught) { setError(messageOf(caught)); } finally { endOperation(); } }}/> : null}
           {view === "settings" ? <ResearchPreferencesView preferences={researchPreferences} onChange={updateResearchPreferences} onOpenGuide={openWalkthrough}/> : null}
           {selectedProject && ["sources", "signals", "opportunities", "reports"].includes(view) ? <PaginationControls pagination={pagination} loading={loading} onPage={changePage}/> : null}
         </section>
@@ -1495,6 +1537,22 @@ export function LiveResearchApp({
     </div>
 
     <ModalLayer active={modalOpen} dismissible={modalDismissible} onClose={closeActiveModal}>
+    {cleanupRuleDialog && <CleanupRuleDialog projects={projects} busy={busy} onClose={() => setCleanupRuleDialog(false)} onSubmit={async (input) => {
+      beginOperation("Saving the cleanup rule"); setError("");
+      try {
+        const created = await api.createStorageCleanupRule(workspaceId, input as unknown as JsonObject);
+        setCleanupRuleDialog(false);
+        const [rules, usage, preview] = await Promise.all([
+          api.listStorageCleanupRules(workspaceId),
+          api.getStorageUsage(workspaceId),
+          api.previewStorageCleanupRule(workspaceId, created.rule.id),
+        ]);
+        setCleanupRules(rules);
+        setStorageUsage(usage);
+        setCleanupPreviews((items) => ({ ...items, [created.rule.id]: preview }));
+        notify("Cleanup rule saved in preview mode");
+      } catch (caught) { setError(messageOf(caught)); } finally { endOperation(); }
+    }}/>}
     {workspaceDialog && <WorkspaceDialog busy={busy} guided={guidedSetup.active && guidedSetup.stage === "workspace"} onSubmit={async (name) => {
       beginOperation("Creating the research workspace"); setError("");
       try {
@@ -1716,6 +1774,89 @@ function FontSizePreference({ label, description, value, onChange }: {
       {fontSizeOptions.map((option) => <button type="button" className={value === option.value ? "selected" : ""} aria-pressed={value === option.value} onClick={() => onChange(option.value)} key={option.value}>{option.label}</button>)}
     </div>
   </fieldset>;
+}
+
+const storageCategoryLabels: Record<string, { label: string; description: string }> = {
+  collected_data: { label: "Collected evidence", description: "Source payloads and artifact metadata" },
+  generated_data: { label: "Generated research", description: "Evidence, concepts, findings, embeddings, and reports" },
+  questions_answers: { label: "Research answers", description: "Questions, retrieval results, answers, and citations" },
+  configuration: { label: "Workspace setup", description: "Projects, tasks, programs, rules, and preferences" },
+  activity_history: { label: "Activity history", description: "Collection, processing, frontier, and audit records" },
+};
+
+function StorageView({ usage, rules, previews, projects, canManage, loading, onRefresh, onCreate, onPreview }: {
+  usage: StorageUsage | null;
+  rules: StorageCleanupRule[];
+  previews: Record<string, StorageCleanupPreview>;
+  projects: Project[];
+  canManage: boolean;
+  loading: boolean;
+  onRefresh: () => void;
+  onCreate: () => void;
+  onPreview: (rule: StorageCleanupRule) => void;
+}) {
+  const percent = usage?.usedPercent ?? 0;
+  const tone = storageTone(percent, usage?.warningPercent ?? 80);
+  const projectNames = new Map(projects.map((project) => [project.id, project.name]));
+  return <>
+    <PageHead kicker="Storage control" title="Know what your research is using." description="Every logical piece of workspace data is counted once. Platform indexes, caches, replicas, and shared system data do not reduce your allowance." action={<button className="button subtle" disabled={loading} onClick={onRefresh}><Icon name="pulse"/>{loading ? "Measuring" : "Refresh usage"}</button>}/>
+    <section className={`storage-summary panel ${tone}`} aria-label="Workspace storage usage">
+      <div className="storage-summary-copy">
+        <span className="section-kicker">{usage?.planKey ?? "Preview"} allowance</span>
+        <div className="storage-total"><strong>{formatStorageBytes(usage?.usedBytes ?? 0)}</strong><span>of {formatStorageBytes(usage?.quotaBytes ?? 0)}</span></div>
+        <p>{usage?.state === "limit_reached" ? "This workspace has reached its configured limit." : usage?.state === "warning" ? "Storage is approaching its configured limit." : `${formatStorageBytes(usage?.availableBytes ?? 0)} remains available.`}</p>
+      </div>
+      <div className="storage-ring" style={{ "--storage-percent": `${Math.max(2, percent)}%` } as React.CSSProperties}><strong>{Math.round(percent)}%</strong><span>used</span></div>
+      <div className="storage-summary-progress"><span style={{ width: `${percent}%` }}/></div>
+    </section>
+    {usage?.unmeteredExternalObjects ? <div className="storage-warning"><Icon name="storage"/><span><strong>{usage.unmeteredExternalObjects} external objects need a recorded size.</strong> They are visible here instead of being silently omitted from accounting.</span></div> : null}
+    <div className="storage-breakdown" aria-label="Storage breakdown">
+      {(usage?.categories ?? []).map((category) => {
+        const copy = storageCategoryLabels[category.key] ?? { label: category.key.replace(/_/g, " "), description: "Workspace data" };
+        return <article className="storage-category" key={category.key}><span className="storage-category-icon"><Icon name={category.key === "collected_data" ? "folder" : category.key === "questions_answers" ? "report" : "storage"}/></span><div><strong>{copy.label}</strong><p>{copy.description}</p><small>{category.recordCount.toLocaleString()} records</small></div><b>{formatStorageBytes(category.bytes)}</b></article>;
+      })}
+    </div>
+    <section className="panel cleanup-panel">
+      <div className="panel-head"><div><h2>Automatic cleanup</h2><p>Define safe retention rules and inspect their impact before execution is enabled.</p></div>{canManage ? <button className="button primary compact" onClick={onCreate}><Icon name="plus"/>New cleanup rule</button> : null}</div>
+      <div className="cleanup-safety"><Icon name="check"/><span><strong>Preview mode is on.</strong> These rules cannot delete data yet. Activation will be a separate reviewed step.</span></div>
+      {rules.length === 0 ? <div className="empty-state"><strong>No cleanup rules yet</strong>{canManage ? "Create a rule to find older artifacts and estimate how much space it could reclaim." : "A workspace owner can create retention rules."}</div> : <div className="cleanup-rule-list">{rules.map((rule) => {
+        const conditions = rule.conditions && typeof rule.conditions === "object" && !Array.isArray(rule.conditions) ? rule.conditions as Record<string, unknown> : {};
+        const schedule = rule.schedule && typeof rule.schedule === "object" && !Array.isArray(rule.schedule) ? rule.schedule as Record<string, unknown> : {};
+        const preview = previews[rule.id];
+        return <article className="cleanup-rule" key={rule.id}>
+          <div className="cleanup-rule-main"><span className="cleanup-rule-icon"><Icon name="trash"/></span><div><div className="cleanup-rule-title"><strong>{rule.name}</strong><span className="tag amber">Preview only</span></div><p>{rule.project_id ? projectNames.get(rule.project_id) ?? "Selected project" : "All projects"} · older than {String(conditions.olderThanDays ?? "—")} days · {String(schedule.cadence ?? "manual")} review</p></div></div>
+          <div className="cleanup-rule-result">{preview ? <><strong>{formatStorageBytes(preview.estimatedBytes)}</strong><span>{preview.artifactCount.toLocaleString()} artifacts match</span></> : <><strong>Not calculated</strong><span>Run a safe preview</span></>}</div>
+          <button className="button compact" disabled={loading} onClick={() => onPreview(rule)}>Preview impact</button>
+        </article>;
+      })}</div>}
+    </section>
+  </>;
+}
+
+function CleanupRuleDialog({ projects, busy, onClose, onSubmit }: {
+  projects: Project[];
+  busy: boolean;
+  onClose: () => void;
+  onSubmit: (input: { name: string; projectId: string | null; schedule: { cadence: "daily" | "weekly" | "monthly"; hourUtc: number }; conditions: { olderThanDays: number; sourceTypes: string[]; storageProfiles: string[] } }) => void;
+}) {
+  const [name, setName] = useState("Remove older collected evidence");
+  const [projectId, setProjectId] = useState("");
+  const [olderThanDays, setOlderThanDays] = useState(90);
+  const [cadence, setCadence] = useState<"daily" | "weekly" | "monthly">("weekly");
+  const submit = (event: FormEvent) => {
+    event.preventDefault();
+    onSubmit({ name: name.trim(), projectId: projectId || null, schedule: { cadence, hourUtc: 3 }, conditions: { olderThanDays, sourceTypes: [], storageProfiles: [] } });
+  };
+  return <section className="research-dialog task-dialog storage-rule-dialog modal-open" role="dialog" aria-modal="true" aria-labelledby="storage-rule-title">
+    <div className="modal-head"><div><span className="section-kicker">Preview-safe automation</span><h2 id="storage-rule-title">Create a cleanup rule</h2><p>The first checkpoint saves and previews the rule. It cannot delete anything.</p></div><button className="icon-button" onClick={onClose} aria-label="Close"><Icon name="close"/></button></div>
+    <form className="form-body" onSubmit={submit}>
+      <label className="field"><span>Rule name</span><input className="form-control" value={name} onChange={(event) => setName(event.target.value)} minLength={2} maxLength={120} required/></label>
+      <label className="field"><span>Scope</span><select className="form-control" value={projectId} onChange={(event) => setProjectId(event.target.value)}><option value="">All projects in this workspace</option>{projects.map((project) => <option value={project.id} key={project.id}>{project.name}</option>)}</select></label>
+      <div className="form-split"><label className="field"><span>Keep recent evidence</span><select className="form-control" value={olderThanDays} onChange={(event) => setOlderThanDays(Number(event.target.value))}><option value={30}>30 days</option><option value={60}>60 days</option><option value={90}>90 days</option><option value={180}>180 days</option><option value={365}>1 year</option></select></label><label className="field"><span>Review cadence</span><select className="form-control" value={cadence} onChange={(event) => setCadence(event.target.value as typeof cadence)}><option value="daily">Daily</option><option value="weekly">Weekly</option><option value="monthly">Monthly</option></select></label></div>
+      <div className="storage-rule-note"><Icon name="trash"/><span>When execution is later enabled, removing an artifact will also remove its dependent analyses, evidence, and processing data. A confirmation and reclaim estimate will be required.</span></div>
+      <div className="form-actions"><button type="button" className="button subtle" onClick={onClose}>Cancel</button><button className="button primary" disabled={busy || name.trim().length < 2}>{busy ? "Saving…" : "Save preview rule"}</button></div>
+    </form>
+  </section>;
 }
 
 function ResearchPreferencesView({ preferences, onChange, onOpenGuide }: {

@@ -6,9 +6,9 @@ import { ModalLayer } from "./modal-layer";
 import type { ResearchNavigationStore } from "./research-navigation";
 import { USER_PREFERENCES_OPEN_EVENT } from "./research-preferences";
 
-export type ResearchView = "overview" | "opportunities" | "signals" | "projects" | "sources" | "programs" | "investigations" | "reports" | "preferences" | "settings";
+export type ResearchView = "overview" | "opportunities" | "signals" | "projects" | "sources" | "programs" | "investigations" | "reports" | "preferences" | "storage" | "settings";
 type View = ResearchView;
-export type IconName = "overview" | "spark" | "pulse" | "folder" | "network" | "report" | "close" | "menu" | "search" | "plus" | "more" | "arrow" | "watch" | "check" | "feature" | "pain" | "strength" | "download" | "external";
+export type IconName = "overview" | "spark" | "pulse" | "folder" | "network" | "report" | "storage" | "trash" | "close" | "menu" | "search" | "plus" | "more" | "arrow" | "watch" | "check" | "feature" | "pain" | "strength" | "download" | "external";
 export type ThemeMode = "auto" | "light" | "dark";
 
 function normalizeThemeMode(value: string | null | undefined): ThemeMode | null {
@@ -111,6 +111,8 @@ const paths: Record<IconName, ReactNode> = {
   folder: <path d="M3 6h7l2 2h9v10a2 2 0 0 1-2 2H3a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2Z"/>,
   network: <><circle cx="6" cy="6" r="3"/><circle cx="18" cy="6" r="3"/><circle cx="12" cy="18" r="3"/><path d="m8.5 7.5 2.5 7M15.5 7.5 13 15M9 6h6"/></>,
   report: <><path d="M5 2h10l4 4v16H5z"/><path d="M14 2v5h5M8 12h8M8 16h8"/></>,
+  storage: <><ellipse cx="12" cy="5" rx="8" ry="3"/><path d="M4 5v7c0 1.7 3.6 3 8 3s8-1.3 8-3V5M4 12v7c0 1.7 3.6 3 8 3s8-1.3 8-3v-7"/></>,
+  trash: <><path d="M4 7h16M9 3h6l1 4H8l1-4ZM7 7l1 14h8l1-14M10 11v6M14 11v6"/></>,
   close: <path d="m5 5 14 14M19 5 5 19"/>, menu: <path d="M4 7h16M4 12h16M4 17h16"/>, search: <><circle cx="11" cy="11" r="7"/><path d="m20 20-4-4"/></>,
   plus: <path d="M12 5v14M5 12h14"/>, more: <><circle cx="5" cy="12" r="1"/><circle cx="12" cy="12" r="1"/><circle cx="19" cy="12" r="1"/></>,
   arrow: <path d="m9 18 6-6-6-6"/>, watch: <path d="M4 4h16v18l-8-5-8 5z"/>, check: <path d="m4 12 5 5L20 6"/>, feature: <path d="m12 3 2.3 5.4L20 10l-4.5 3.8L17 20l-5-3-5 3 1.5-6.2L4 10l5.7-1.6L12 3Z"/>, pain: <path d="M12 3 2 21h20L12 3Zm0 6v5m0 3v.1"/>, strength: <><path d="M8 12V7a2 2 0 0 1 4 0v4-6a2 2 0 0 1 4 0v7-4a2 2 0 0 1 4 0v6c0 5-3 8-8 8H9c-3 0-5-2-6-5l-1-3a2 2 0 0 1 3-2l3 2"/></>, download: <><path d="M12 3v12m-4-4 4 4 4-4"/><path d="M5 20h14"/></>, external: <><path d="M14 4h6v6M20 4l-9 9"/><path d="M18 13v7H4V6h7"/></>,
@@ -276,7 +278,7 @@ export function SignalApp({
   </div>;
 }
 
-const viewLabels: Record<View, string> = { overview: "Overview", opportunities: "Opportunities", signals: "Signal monitor", projects: "Research projects", sources: "Sources", programs: "Continuous scanning", investigations: "Investigations", reports: "Reports", preferences: "Rules & tuning", settings: "Preferences" };
+const viewLabels: Record<View, string> = { overview: "Overview", opportunities: "Opportunities", signals: "Signal monitor", projects: "Research projects", sources: "Sources", programs: "Continuous scanning", investigations: "Investigations", reports: "Reports", preferences: "Rules & tuning", storage: "Storage", settings: "Preferences" };
 
 function PreferencesPreview() {
   return <><PageHead kicker="Personal settings" title="Make Signal comfortable to use." description="Preference persistence is available when the application is connected to the Suncoast shell."/><section className="panel preferences-preview"><div className="panel-head"><div><h2>Application preferences</h2><p>Connect the live Research application to save guided-setup and font-size choices.</p></div></div></section></>;

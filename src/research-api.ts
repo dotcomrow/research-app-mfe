@@ -349,6 +349,42 @@ export type QuestionResult = {
 export type Pagination = { limit: number; offset: number; hasMore: boolean; total?: number };
 export type PagedResult<T> = { items: T[]; pagination: Pagination };
 
+export type StorageUsageCategory = { key: string; bytes: number; recordCount: number };
+export type StorageUsage = {
+  workspaceId: string;
+  planKey: string;
+  quotaBytes: number;
+  usedBytes: number;
+  availableBytes: number;
+  usedPercent: number;
+  warningPercent: number;
+  enforcementMode: "observe" | "warn" | "block";
+  state: "ok" | "warning" | "limit_reached";
+  categories: StorageUsageCategory[];
+  unmeteredExternalObjects: number;
+  calculatedAt: string;
+};
+export type StorageCleanupRule = {
+  id: string;
+  workspace_id: string;
+  project_id: string | null;
+  name: string;
+  status: "draft" | "active" | "paused" | "disabled";
+  schedule: JsonValue;
+  conditions: JsonValue;
+  actions: JsonValue;
+  next_run_at: string | null;
+  last_run_at: string | null;
+  last_result: JsonValue | null;
+  created_at: string;
+  updated_at: string;
+};
+export type StorageCleanupPreview = {
+  artifactCount: number;
+  estimatedBytes: number;
+  oldestCapturedAt: string | null;
+};
+
 type RequestOptions = {
   workspaceId?: string;
   path?: Record<string, string>;
@@ -433,6 +469,18 @@ export function createResearchApiClient(runtime: ShellRuntimeV1) {
     }) => (await request<{ project: Project }>("createProject", { workspaceId, body: input })).project,
     getProject: async (workspaceId: string, projectId: string) =>
       (await request<{ project: Project }>("getProject", { workspaceId, path: { projectId } })).project,
+    getStorageUsage: async (workspaceId: string) =>
+      (await request<{ usage: StorageUsage }>("getStorageUsage", { workspaceId })).usage,
+    listStorageCleanupRules: async (workspaceId: string) =>
+      (await request<{ rules: StorageCleanupRule[] }>("listStorageCleanupRules", { workspaceId })).rules,
+    createStorageCleanupRule: async (workspaceId: string, input: JsonObject) =>
+      request<{ rule: StorageCleanupRule; executionEnabled: false }>("createStorageCleanupRule", {
+        workspaceId, body: input,
+      }),
+    previewStorageCleanupRule: async (workspaceId: string, ruleId: string) =>
+      (await request<{ preview: StorageCleanupPreview; executionEnabled: false }>("previewStorageCleanupRule", {
+        workspaceId, path: { ruleId },
+      })).preview,
     getProjectDeletionImpact: async (workspaceId: string, projectId: string) =>
       request<{ impact: ProjectDeletionImpact; externalObjectsRetained: boolean }>("getProjectDeletionImpact", {
         workspaceId, path: { projectId },
