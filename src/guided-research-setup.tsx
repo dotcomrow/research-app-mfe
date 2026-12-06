@@ -144,7 +144,7 @@ export function GuidedSetupDialog({ stage, onContinue, onHide }: {
         <div className="walkthrough-progress" aria-label={`Guided setup step ${item.progress} of ${GUIDED_SETUP_STEP_COUNT}`}><span style={{ width: `${(item.progress / GUIDED_SETUP_STEP_COUNT) * 100}%` }}/></div>
         <small>Step {item.progress} of {GUIDED_SETUP_STEP_COUNT}</small>
       </header>
-      <div className="walkthrough-body">
+      <div className="walkthrough-body" tabIndex={0} aria-label={`${item.title} guided setup content`}>
         <h3>What happens next</h3>
         <ol>{item.details.map((detail) => <li key={detail}><span>{detail}</span></li>)}</ol>
         <div className="walkthrough-check"><Icon name="check"/><span><strong>Ready when</strong>{item.readyWhen}</span></div>

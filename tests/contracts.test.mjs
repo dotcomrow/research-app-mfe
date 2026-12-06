@@ -50,11 +50,12 @@ test("research views use shell-owned address-bar navigation", async () => {
   assert.doesNotMatch(liveAppSource, /window\.history/);
 });
 
-test("research loading and mobile navigation remain visible and contained", async () => {
-  const [liveAppSource, modalSource, researchAppSource, styles] = await Promise.all([
+test("research loading, scrolling, version, and mobile navigation remain visible and contained", async () => {
+  const [liveAppSource, modalSource, researchAppSource, scrollSupportSource, styles] = await Promise.all([
     readFile("src/live-research-app.tsx", "utf8"),
     readFile("src/modal-layer.tsx", "utf8"),
     readFile("src/research-app.tsx", "utf8"),
+    readFile("src/scroll-support.ts", "utf8"),
     readFile("src/signal.css", "utf8"),
   ]);
   assert.match(liveAppSource, /className={`research-loading/);
@@ -80,6 +81,11 @@ test("research loading and mobile navigation remain visible and contained", asyn
   assert.match(researchAppSource, /data-suncoast-research-floating-layer/);
   assert.match(researchAppSource, /floatingHost\?\.remove\(\)/);
   assert.match(liveAppSource, /createPortal\(/);
+  assert.match(liveAppSource, /installReliableWheelScrolling\(appRoot\)/);
+  assert.match(liveAppSource, /Research MFE version/);
+  assert.match(liveAppSource, /buildEnv\.moduleVersion \|\| buildEnv\.buildVersion \|\| buildEnv\.buildCommit/);
+  assert.match(scrollSupportSource, /addEventListener\("wheel", handleWheel, \{ capture: true, passive: false \}\)/);
+  assert.match(scrollSupportSource, /scroller\.scrollBy\(/);
   assert.match(styles, /\.signal-floating-root \.walkthrough-resume/);
   assert.match(styles, /max-height:\s*100dvh/);
   assert.match(styles, /overflow-y:\s*auto/);
@@ -88,6 +94,8 @@ test("research loading and mobile navigation remain visible and contained", asyn
   assert.match(styles, /\.opportunity-dialog \.evidence-quote p/);
   assert.match(styles, /\.operation-status/);
   assert.match(styles, /\.question-row-spinner/);
+  assert.match(styles, /\.mfe-version/);
+  assert.match(styles, /\.walkthrough-body \{[^}]*min-height:\s*0;[^}]*touch-action:\s*pan-y/);
 });
 
 test("the research guide is detailed, resumable, and stored by the shell", async () => {
@@ -113,6 +121,8 @@ test("the research guide is detailed, resumable, and stored by the shell", async
   assert.match(walkthroughSource, /Run, refine, and expand until the signal is useful/);
   assert.match(walkthroughSource, /Start hands-on setup/);
   assert.match(walkthroughSource, /Skip for now/);
+  assert.match(walkthroughSource, /className="walkthrough-body" tabIndex=\{0\}/);
+  assert.match(guidedSetupSource, /className="walkthrough-body" tabIndex=\{0\}/);
   assert.match(guidedSetupSource, /createGuidedProjectName/);
   assert.match(guidedSetupSource, /globalThis\.crypto\.getRandomValues/);
   assert.match(guidedSetupSource, /unique repository-style project name/);
