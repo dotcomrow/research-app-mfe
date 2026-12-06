@@ -23,6 +23,20 @@ test("research actions use the shell-owned shared GraphQL WebSocket", async () =
   assert.doesNotMatch(source, /new\s+WebSocket\s*\(/);
 });
 
+test("research storage requires both application and tier membership", async () => {
+  const [apiSource, liveAppSource, styles] = await Promise.all([
+    readFile("src/research-api.ts", "utf8"),
+    readFile("src/live-research-app.tsx", "utf8"),
+    readFile("src/signal.css", "utf8"),
+  ]);
+  assert.match(apiSource, /getStorageEntitlement/);
+  assert.match(liveAppSource, /entitlement\.entitlementStatus === "missing"/);
+  assert.match(liveAppSource, /Choose a storage tier to continue/);
+  assert.match(liveAppSource, /A 1 GB, 5 GB, or 10 GB subscription group/);
+  assert.match(styles, /\.entitlement-gate/);
+  assert.match(styles, /\.entitlement-tiers/);
+});
+
 test("research views use shell-owned address-bar navigation", async () => {
   const [moduleSource, navigationSource, liveAppSource] = await Promise.all([
     readFile("src/index.ts", "utf8"),

@@ -12,6 +12,7 @@ const researchViews = new Set<ResearchView>([
   "investigations",
   "reports",
   "preferences",
+  "storage",
   "settings",
 ]);
 

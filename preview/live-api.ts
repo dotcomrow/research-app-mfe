@@ -1,6 +1,6 @@
 import type {
   Artifact, CollectionRun, Concept, DiscoveryFrontierEntry, Investigation, InvestigationRecipe, Observation, Opportunity, Project, ProjectDeletionImpact, ProjectPolicyRule, QuestionResult,
-  QuestionSummary, ResearchApiClient, ResearchProgram, ResearchTask, SourceType, Workspace,
+  QuestionSummary, ResearchApiClient, ResearchProgram, ResearchTask, SourceType, StorageCleanupRule, StorageEntitlement, StorageUsage, Workspace,
 } from "../src/research-api";
 
 const now = new Date().toISOString();
@@ -165,9 +165,36 @@ const frontier: DiscoveryFrontierEntry[] = Array.from({ length: 42 }, (_, index)
   metadata: {}, error_summary: index === 41 ? "Preview retry exhausted" : null, created_at: now, updated_at: now,
 }));
 let policyRules: ProjectPolicyRule[] = [];
+const storageUsage: StorageUsage = {
+  workspaceId: workspace.id, planKey: "storage-5gb", planName: "5 GB",
+  quotaBytes: 5 * 1024 * 1024 * 1024,
+  entitlementRole: "suncoast-research-storage-5gb", entitlementStatus: "assigned",
+  usedBytes: 1_384_120_320, availableBytes: 3_984_588_800, usedPercent: 25.78,
+  warningPercent: 80, enforcementMode: "observe", state: "ok", unmeteredExternalObjects: 0,
+  calculatedAt: now,
+  categories: [
+    { key: "collected_data", bytes: 996_147_200, recordCount: 18_420 },
+    { key: "generated_data", bytes: 335_544_320, recordCount: 46_281 },
+    { key: "questions_answers", bytes: 31_457_280, recordCount: 134 },
+    { key: "configuration", bytes: 5_242_880, recordCount: 61 },
+    { key: "activity_history", bytes: 15_728_640, recordCount: 2_418 },
+  ],
+};
+const storageEntitlement: StorageEntitlement = {
+  planKey: storageUsage.planKey,
+  planName: storageUsage.planName,
+  quotaBytes: storageUsage.quotaBytes,
+  entitlementRole: storageUsage.entitlementRole,
+  entitlementStatus: storageUsage.entitlementStatus,
+};
+const previewStorageEntitlement: StorageEntitlement = new URLSearchParams(window.location.search).get("storageTier") === "missing"
+  ? { planKey: "unassigned", planName: "No tier assigned", quotaBytes: 0, entitlementRole: null, entitlementStatus: "missing" }
+  : storageEntitlement;
+let storageCleanupRules: StorageCleanupRule[] = [];
 
 export function createPreviewResearchApi(): ResearchApiClient {
   return {
+    getStorageEntitlement: async () => previewStorageEntitlement,
     listWorkspaces: async () => [workspace],
     createWorkspace: async (input) => ({ ...workspace, workspace_key: input.workspaceKey, name: input.name }),
     listProjects: async () => projects,
@@ -181,6 +208,26 @@ export function createPreviewResearchApi(): ResearchApiClient {
       return project;
     },
     getProject: async (_workspaceId, projectId) => projects.find((item) => item.id === projectId) ?? projects[0]!,
+    getStorageUsage: async () => storageUsage,
+    listStorageCleanupRules: async () => storageCleanupRules,
+    createStorageCleanupRule: async (_workspaceId, input) => {
+      const rule: StorageCleanupRule = {
+        id: crypto.randomUUID(), workspace_id: workspace.id,
+        project_id: input.projectId ? String(input.projectId) : null,
+        name: String(input.name), status: "draft", schedule: input.schedule ?? {},
+        conditions: input.conditions ?? {}, actions: { deleteArtifacts: true, cascadeDerivedData: true },
+        next_run_at: null, last_run_at: null, last_result: null, created_at: now, updated_at: now,
+      };
+      storageCleanupRules = [rule, ...storageCleanupRules];
+      return { rule, executionEnabled: false };
+    },
+    previewStorageCleanupRule: async (_workspaceId, ruleId) => {
+      const rule = storageCleanupRules.find((item) => item.id === ruleId);
+      const conditions = rule?.conditions && typeof rule.conditions === "object" && !Array.isArray(rule.conditions)
+        ? rule.conditions as Record<string, unknown> : {};
+      const days = Number(conditions.olderThanDays ?? 90);
+      return { artifactCount: Math.max(0, 420 - days), estimatedBytes: Math.max(0, 420 - days) * 180_000, oldestCapturedAt: "2026-01-12T00:00:00Z" };
+    },
     getProjectDeletionImpact: async (_workspaceId, projectId) => {
       const project = projects.find((item) => item.id === projectId) ?? projects[0]!;
       const impact: ProjectDeletionImpact = {

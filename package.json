@@ -14,7 +14,7 @@
     "clean": "rm -rf dist",
     "clean:dev": "rm -rf dev-dist",
     "typecheck": "tsc --noEmit",
-    "test": "esbuild tests/scoped-preferences.test.ts --bundle --platform=node --format=esm --outfile=/tmp/research-scoped-preferences.test.mjs && node --test tests/*.test.mjs /tmp/research-scoped-preferences.test.mjs",
+    "test": "esbuild tests/scoped-preferences.test.ts --bundle --platform=node --format=esm --outfile=/tmp/research-scoped-preferences.test.mjs && esbuild tests/storage-usage.test.ts --bundle --platform=node --format=esm --outfile=/tmp/research-storage-usage.test.mjs && node --test tests/*.test.mjs /tmp/research-scoped-preferences.test.mjs /tmp/research-storage-usage.test.mjs",
     "validate:contract": "node scripts/validate-contract.mjs",
     "validate:bundle": "node scripts/validate-contract-bundle.mjs",
     "build:bundle": "node scripts/build.mjs",
