@@ -51,6 +51,7 @@ import {
   type ResearchWalkthroughProgress,
 } from "./research-walkthrough";
 import { ModalLayer } from "./modal-layer";
+import { buildEnv } from "./build-env";
 import {
   defaultResearchPreferences,
   USER_PREFERENCES_OPEN_EVENT,
@@ -59,6 +60,7 @@ import {
 } from "./research-preferences";
 import { Icon, type IconName, type ResearchView, type ThemeMode, useShellDarkMode } from "./signal-app";
 import { formatStorageBytes, storagePercent, storageTone } from "./storage-usage";
+import { installReliableWheelScrolling } from "./scroll-support";
 
 export type ResearchSelectionStore = {
   readWorkspaceId(): Promise<string | null>;
@@ -509,6 +511,12 @@ export function LiveResearchApp({
     onOverlayChange?.(sidebarOpen || modalOpen);
     return () => onOverlayChange?.(false);
   }, [modalOpen, onOverlayChange, sidebarOpen]);
+
+  useEffect(() => {
+    const appRoot = appRootRef.current;
+    if (!appRoot) return;
+    return installReliableWheelScrolling(appRoot);
+  }, []);
 
   useLayoutEffect(() => {
     if (opportunityDetail || investigationSeed || !findingsScrollReturnRef.current) return;
@@ -1537,6 +1545,9 @@ export function LiveResearchApp({
             <span className="storage-progress"><span style={{ width: `${currentStoragePercent}%` }}/></span>
             <span className="storage-card-meta"><span>{formatStorageBytes(storageUsage?.usedBytes ?? 0)} used</span><span>{formatStorageBytes(storageUsage?.quotaBytes ?? 0)} limit</span></span>
           </button>
+        </div>
+        <div className="mfe-version" aria-label={`Research MFE version ${buildEnv.moduleVersion || buildEnv.buildVersion || buildEnv.buildCommit || "development"}`}>
+          <span>Research MFE</span><code>{buildEnv.moduleVersion || buildEnv.buildVersion || buildEnv.buildCommit || "development"}</code>
         </div>
       </aside>
 

@@ -348,7 +348,7 @@ export function ResearchWalkthrough({ step, hasProject, onStep, onClose, onCompl
         </div>
         <small>Step {index + 1} of {steps.length}</small>
       </header>
-      <div className="walkthrough-body">{current.body}</div>
+      <div className="walkthrough-body" tabIndex={0} aria-label={`${current.title} guide content`}>{current.body}</div>
       <footer className="walkthrough-actions">
         <button className="button subtle" onClick={index === 0 ? onClose : () => onStep(index - 1)}>{index === 0 ? "Skip for now" : "Back"}</button>
         <div>
