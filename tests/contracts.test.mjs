@@ -67,6 +67,10 @@ test("research loading, scrolling, version, and mobile navigation remain visible
   assert.match(liveAppSource, /aria-expanded={sidebarOpen}/);
   assert.match(liveAppSource, /onOverlayChange\?\.\(sidebarOpen \|\| modalOpen\)/);
   assert.match(liveAppSource, /<ModalLayer active={modalOpen}/);
+  assert.match(
+    liveAppSource,
+    /function CleanupRuleDialog[\s\S]*?return <div className="modal-layer"[\s\S]*?aria-labelledby="storage-rule-title"/,
+  );
   assert.match(liveAppSource, /scrollContainerFor\(appRoot\)/);
   assert.match(liveAppSource, /openOpportunity\(item\.id, true\)/);
   assert.match(liveAppSource, /targetKind: "observation"[\s\S]*?}, true\)/);
