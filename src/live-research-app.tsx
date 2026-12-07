@@ -1888,7 +1888,7 @@ function CleanupRuleDialog({ projects, busy, onClose, onSubmit }: {
     event.preventDefault();
     onSubmit({ name: name.trim(), projectId: projectId || null, schedule: { cadence, hourUtc: 3 }, conditions: { olderThanDays, sourceTypes: [], storageProfiles: [] } });
   };
-  return <section className="research-dialog task-dialog storage-rule-dialog modal-open" role="dialog" aria-modal="true" aria-labelledby="storage-rule-title">
+  return <div className="modal-layer" onMouseDown={(event) => event.target === event.currentTarget && !busy && onClose()}><section className="research-dialog task-dialog storage-rule-dialog modal-open" role="dialog" aria-modal="true" aria-labelledby="storage-rule-title">
     <div className="modal-head"><div><span className="section-kicker">Preview-safe automation</span><h2 id="storage-rule-title">Create a cleanup rule</h2><p>The first checkpoint saves and previews the rule. It cannot delete anything.</p></div><button className="icon-button" onClick={onClose} aria-label="Close"><Icon name="close"/></button></div>
     <form className="form-body" onSubmit={submit}>
       <label className="field"><span>Rule name</span><input className="form-control" value={name} onChange={(event) => setName(event.target.value)} minLength={2} maxLength={120} required/></label>
@@ -1897,7 +1897,7 @@ function CleanupRuleDialog({ projects, busy, onClose, onSubmit }: {
       <div className="storage-rule-note"><Icon name="trash"/><span>When execution is later enabled, removing an artifact will also remove its dependent analyses, evidence, and processing data. A confirmation and reclaim estimate will be required.</span></div>
       <div className="form-actions"><button type="button" className="button subtle" onClick={onClose}>Cancel</button><button className="button primary" disabled={busy || name.trim().length < 2}>{busy ? "Saving…" : "Save preview rule"}</button></div>
     </form>
-  </section>;
+  </section></div>;
 }
 
 function ResearchPreferencesView({ preferences, onChange, onOpenGuide }: {
