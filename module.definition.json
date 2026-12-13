@@ -44,6 +44,27 @@
         "workspaceName": { "type": "string", "title": "Workspace Name", "default": "Research workspace" }
       }
     },
+    "operation_schemas": {
+      "answer_request": {
+        "type": "object",
+        "required": ["workspaceId", "projectId", "question"],
+        "additionalProperties": false,
+        "properties": {
+          "workspaceId": { "type": "string", "format": "uuid" },
+          "projectId": { "type": "string", "format": "uuid" },
+          "question": { "type": "string", "minLength": 3, "maxLength": 8000 }
+        }
+      },
+      "answer_result": {
+        "type": "object",
+        "required": ["question", "answer", "citations"],
+        "properties": {
+          "question": { "type": "object", "required": ["id", "status"] },
+          "answer": { "type": "object", "required": ["id", "answer_text"] },
+          "citations": { "type": "array", "items": { "type": "object" } }
+        }
+      }
+    },
     "events_out": [],
     "commands_in": []
   },

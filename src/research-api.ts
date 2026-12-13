@@ -409,7 +409,8 @@ export class ResearchApiError extends Error {
   }
 }
 
-export type ResearchApiClient = ReturnType<typeof createResearchApiClient>;
+type ShellResearchApi = ReturnType<typeof createResearchApiClient>;
+export type ResearchApiClient = Omit<ShellResearchApi, "watchSignalAnswer"> & Pick<Partial<ShellResearchApi>, "watchSignalAnswer">;
 
 const actionPrefix = "gravitee_research_api_";
 
@@ -428,6 +429,37 @@ function operationName(operationId: string): string {
 }
 
 export function createResearchApiClient(runtime: ShellRuntimeV1) {
+  const releaseChannel = runtime.app.releaseChannel;
+  const useSignalAnswerKafka = releaseChannel === "preview" || releaseChannel === "production";
+  const submitSignalAnswer = async (workspaceId: string, projectId: string, question: string) => {
+    const questionId = crypto.randomUUID();
+    const result = await runtime.services.graphql.execute<JsonObject>({
+      target: "platform-graphql",
+      transport: "websocket",
+      document: `mutation SubmitPlatformOperation($input: json!) { publish_async_request(input: $input) }`,
+      operationName: "SubmitPlatformOperation",
+      variables: {input: {
+        request_id: questionId,
+        handler: `signal-${releaseChannel}-answer`,
+        operation: "ask",
+        payload: {workspaceId, projectId, question},
+        expires_in_seconds: 480,
+      }},
+      idempotencyKey: questionId,
+      signal: runtime.signal,
+      cacheMode: "bypass",
+    } as Parameters<typeof runtime.services.graphql.execute<JsonObject>>[0] & {transport: "websocket"});
+    if (!result.ok) throw new ResearchApiError(result.error.message, result.error.code, result.error.retryable);
+    const response = asRecord(asRecord(result.value.data).publish_async_request);
+    if (response.request_id !== questionId) {
+      const first = Array.isArray(result.value.errors) ? asRecord(result.value.errors[0]) : {};
+      throw new ResearchApiError(
+        typeof first.message === "string" ? first.message : "The Signal answer could not be queued.",
+        "SIGNAL_ANSWER_NOT_QUEUED", true,
+      );
+    }
+    return {questionId, status: "queued", transport: "kafka" as const};
+  };
   const request = async <T>(operationId: string, options: RequestOptions = {}): Promise<T> => {
     const fieldName = actionName(operationId);
     const graphqlOperationName = operationName(operationId);
@@ -600,9 +632,24 @@ export function createResearchApiClient(runtime: ShellRuntimeV1) {
       return { items: response.questions, pagination: response.pagination ?? { limit, offset, hasMore: response.questions.length === limit } };
     },
     askQuestion: async (workspaceId: string, projectId: string, question: string) =>
-      request<{ questionId: string; status: string }>("askQuestion", {
-        workspaceId, path: { projectId }, body: { question, filters: {} },
-      }),
+      useSignalAnswerKafka ? submitSignalAnswer(workspaceId, projectId, question)
+        : request<{ questionId: string; status: string; transport?: undefined }>("askQuestion", {
+          workspaceId, path: { projectId }, body: { question, filters: {} },
+        }),
+    watchSignalAnswer: (questionId: string, deliver: (result: QuestionResult | Error) => void, signal: AbortSignal) =>
+      runtime.services.operations.subscribe(questionId, (receipt) => {
+        if (receipt.state === "succeeded") {
+          const result = asRecord(receipt.result);
+          if (asRecord(result.question).id === questionId && asRecord(result.answer).id === questionId &&
+              typeof asRecord(result.answer).answer_text === "string" && Array.isArray(result.citations)) {
+            deliver(result as unknown as QuestionResult);
+          } else {
+            deliver(new Error("Signal returned an invalid answer."));
+          }
+        } else if (["failed", "cancelled", "expired", "dead-lettered"].includes(receipt.state)) {
+          deliver(new Error("The Signal answer could not be generated."));
+        }
+      }, {signal}),
     getQuestion: async (workspaceId: string, questionId: string) =>
       request<QuestionResult>("getQuestion", { workspaceId, path: { questionId } }),
   };
