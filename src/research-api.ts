@@ -410,9 +410,11 @@ export class ResearchApiError extends Error {
 }
 
 type ShellResearchApi = ReturnType<typeof createResearchApiClient>;
-export type ResearchApiClient = Omit<ShellResearchApi, "watchSignalAnswer"> & Pick<Partial<ShellResearchApi>, "watchSignalAnswer">;
+type SignalAnswerMethods = "findPendingSignalAnswer" | "watchSignalAnswer";
+export type ResearchApiClient = Omit<ShellResearchApi, SignalAnswerMethods> & Pick<Partial<ShellResearchApi>, SignalAnswerMethods>;
 
 const actionPrefix = "gravitee_research_api_";
+const signalAnswerQueueSeconds = 480;
 
 function asRecord(value: unknown): Record<string, unknown> {
   return value && typeof value === "object" && !Array.isArray(value)
@@ -443,7 +445,7 @@ export function createResearchApiClient(runtime: ShellRuntimeV1) {
         handler: `signal-${releaseChannel}-answer`,
         operation: "ask",
         payload: {workspaceId, projectId, question},
-        expires_in_seconds: 480,
+        expires_in_seconds: signalAnswerQueueSeconds,
       }},
       idempotencyKey: questionId,
       signal: runtime.signal,
@@ -458,7 +460,11 @@ export function createResearchApiClient(runtime: ShellRuntimeV1) {
         "SIGNAL_ANSWER_NOT_QUEUED", true,
       );
     }
-    return {questionId, status: "queued", transport: "kafka" as const};
+    const expiresAt = typeof response.expires_at === "string" ? Date.parse(response.expires_at) : NaN;
+    return {
+      questionId, status: "queued", transport: "kafka" as const,
+      expiresAt: Number.isFinite(expiresAt) ? expiresAt : Date.now() + signalAnswerQueueSeconds * 1000,
+    };
   };
   const request = async <T>(operationId: string, options: RequestOptions = {}): Promise<T> => {
     const fieldName = actionName(operationId);
@@ -633,9 +639,52 @@ export function createResearchApiClient(runtime: ShellRuntimeV1) {
     },
     askQuestion: async (workspaceId: string, projectId: string, question: string) =>
       useSignalAnswerKafka ? submitSignalAnswer(workspaceId, projectId, question)
-        : request<{ questionId: string; status: string; transport?: undefined }>("askQuestion", {
+        : request<{ questionId: string; status: string; transport?: undefined; expiresAt?: undefined }>("askQuestion", {
           workspaceId, path: { projectId }, body: { question, filters: {} },
         }),
+    findPendingSignalAnswer: async (workspaceId: string, projectId: string) => {
+      if (!useSignalAnswerKafka) return null;
+      const result = await runtime.services.graphql.execute<JsonObject>({
+        target: "platform-graphql",
+        transport: "websocket",
+        document: `query FindPendingSignalAnswer($operationType: String!, $scope: jsonb!, $now: timestamptz!) {
+          graphql_client_async_messages(
+            where: {
+              operation_type: {_eq: $operationType}
+              request_payload: {_contains: $scope}
+              status: {_in: ["accepted", "pending", "queued", "scheduled", "leased", "running", "retry-scheduled"]}
+              expires_at: {_gt: $now}
+            }
+            order_by: {created_at: desc}
+            limit: 1
+          ) { request_id request_payload expires_at }
+        }`,
+        operationName: "FindPendingSignalAnswer",
+        variables: {
+          operationType: `signal.${releaseChannel}.answer`,
+          scope: {payload: {workspaceId, projectId}},
+          now: new Date().toISOString(),
+        },
+        signal: runtime.signal,
+        cacheMode: "bypass",
+      } as Parameters<typeof runtime.services.graphql.execute<JsonObject>>[0] & {transport: "websocket"});
+      if (!result.ok) throw new ResearchApiError(result.error.message, result.error.code, result.error.retryable);
+      const graphqlErrors = result.value.errors;
+      if (Array.isArray(graphqlErrors) && graphqlErrors.length > 0) {
+        const error = asRecord(graphqlErrors[0]);
+        throw new ResearchApiError(
+          typeof error.message === "string" ? error.message : "Unable to restore the pending Signal answer.",
+          "SIGNAL_ANSWER_LOOKUP_FAILED", true,
+        );
+      }
+      const rows = asRecord(result.value.data).graphql_client_async_messages;
+      const row = asRecord(Array.isArray(rows) ? rows[0] : null);
+      const questionText = asRecord(asRecord(row.request_payload).payload).question;
+      const expiresAt = typeof row.expires_at === "string" ? Date.parse(row.expires_at) : NaN;
+      return typeof row.request_id === "string" && typeof questionText === "string" && Number.isFinite(expiresAt)
+        ? { questionId: row.request_id, questionText, expiresAt, transport: "kafka" as const }
+        : null;
+    },
     watchSignalAnswer: (questionId: string, deliver: (result: QuestionResult | Error) => void, signal: AbortSignal) =>
       runtime.services.operations.subscribe(questionId, (receipt) => {
         if (receipt.state === "succeeded") {

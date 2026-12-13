@@ -124,6 +124,7 @@ type InvestigationSeed = {
 
 type PendingQuestion = {
   transport?: "kafka";
+  expiresAt?: number;
   questionId: string;
   questionText: string;
   workspaceId: string;
@@ -666,11 +667,23 @@ export function LiveResearchApp({
       setLive((current) => ({ ...current, opportunities: opportunities.items, observations: observations.items }));
       setPagination({ ...opportunities.pagination, hasMore: opportunities.pagination.hasMore || observations.pagination.hasMore });
     } else if (nextView === "reports") {
+      const resumed = offset === 0
+        ? await api.findPendingSignalAnswer?.(nextWorkspaceId, nextProjectId).catch((caught) => {
+            setError(messageOf(caught));
+            return null;
+          })
+        : null;
       const questions = await api.listQuestions(nextWorkspaceId, nextProjectId, 20, offset);
       setLive((current) => ({ ...current, questions: questions.items }));
       setPagination(questions.pagination);
-      const processingQuestion = questions.items.find((question) => isPendingQuestionStatus(question.status));
-      if (processingQuestion) setPendingQuestion((current) => current ?? { questionId: processingQuestion.id, questionText: processingQuestion.question_text, workspaceId: nextWorkspaceId, projectId: nextProjectId });
+      const selection = { workspaceId: nextWorkspaceId, projectId: nextProjectId };
+      const saved = resumed && questions.items.some((question) => question.id === resumed.questionId && !isPendingQuestionStatus(question.status));
+      if (resumed && !saved) {
+        setPendingQuestion((current) => current ?? { ...resumed, ...selection });
+      } else {
+        const processingQuestion = questions.items.find((question) => isPendingQuestionStatus(question.status));
+        if (processingQuestion) setPendingQuestion((current) => current ?? { questionId: processingQuestion.id, questionText: processingQuestion.question_text, ...selection });
+      }
     } else if (nextView === "investigations") {
       const investigations = await api.listInvestigations(nextWorkspaceId, nextProjectId).catch(() => [] as Investigation[]);
       setLive((current) => ({ ...current, investigations }));
@@ -870,7 +883,8 @@ export function LiveResearchApp({
         }
         setPendingQuestion((current) => current?.questionId === pendingQuestion.questionId ? null : current);
       };
-      const deadline = window.setTimeout(() => deliver(new Error("The Signal answer timed out.")), 480_000);
+      const remaining = pendingQuestion.expiresAt === undefined ? 480_000 : Math.max(0, pendingQuestion.expiresAt - Date.now());
+      const deadline = window.setTimeout(() => deliver(new Error("The Signal answer timed out.")), remaining);
       if (api.watchSignalAnswer) {
         void api.watchSignalAnswer(pendingQuestion.questionId, deliver, controller.signal)
           .then((subscription) => { if (!subscription.ok) deliver(new Error(subscription.error.message)); })
@@ -1165,6 +1179,7 @@ export function LiveResearchApp({
       }));
       setPendingQuestion({
         transport: queued.transport,
+        expiresAt: queued.expiresAt,
         questionId: queued.questionId,
         questionText: question,
         workspaceId,
