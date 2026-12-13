@@ -431,8 +431,12 @@ export function createResearchApiClient(runtime: ShellRuntimeV1) {
   const request = async <T>(operationId: string, options: RequestOptions = {}): Promise<T> => {
     const fieldName = actionName(operationId);
     const graphqlOperationName = operationName(operationId);
+    const headers: JsonObject = {
+      ...(runtime.app.releaseChannel === "preview" ? { "X-Research-Channel": "preview" } : {}),
+      ...(options.workspaceId ? { "X-Workspace-ID": options.workspaceId } : {}),
+    };
     const input: JsonObject = {
-      ...(options.workspaceId ? { headers: { "X-Workspace-ID": options.workspaceId } } : {}),
+      ...(Object.keys(headers).length ? { headers } : {}),
       ...(options.path ? { path: options.path } : {}),
       ...(options.query ? { query: options.query } : {}),
       ...(options.body ? { body: options.body } : {}),
