@@ -123,6 +123,7 @@ type InvestigationSeed = {
 };
 
 type PendingQuestion = {
+  transport?: "kafka";
   questionId: string;
   questionText: string;
   workspaceId: string;
@@ -844,6 +845,45 @@ export function LiveResearchApp({
   useEffect(() => {
     if (!pendingQuestion) return;
 
+    if (pendingQuestion.transport === "kafka") {
+      const controller = new AbortController();
+      const deliver = (value: QuestionResult | Error) => {
+        if (controller.signal.aborted) return;
+        controller.abort();
+        const selection = selectionRef.current;
+        if (selection.workspaceId === pendingQuestion.workspaceId && selection.projectId === pendingQuestion.projectId) {
+          if (value instanceof Error) {
+            setError(value.message);
+            setLive((current) => ({
+              ...current,
+              questions: current.questions.map((question) => question.id === pendingQuestion.questionId
+                ? {...question, status: "failed"} : question),
+            }));
+          } else {
+            setLive((current) => ({
+              ...current,
+              questions: [value.question, ...current.questions.filter((question) => question.id !== value.question.id)],
+            }));
+            setAnswer(value);
+            notify("Research answer is ready");
+          }
+        }
+        setPendingQuestion((current) => current?.questionId === pendingQuestion.questionId ? null : current);
+      };
+      const deadline = window.setTimeout(() => deliver(new Error("The Signal preview answer timed out.")), 480_000);
+      if (api.watchPreviewAnswer) {
+        void api.watchPreviewAnswer(pendingQuestion.questionId, deliver, controller.signal)
+          .then((subscription) => { if (!subscription.ok) deliver(new Error(subscription.error.message)); })
+          .catch((error: unknown) => deliver(new Error(messageOf(error))));
+      } else {
+        deliver(new Error("The Signal answer subscription is unavailable."));
+      }
+      return () => {
+        window.clearTimeout(deadline);
+        controller.abort();
+      };
+    }
+
     let cancelled = false;
     let pollTimer: number | undefined;
 
@@ -1124,6 +1164,7 @@ export function LiveResearchApp({
         questions: [queuedQuestion, ...current.questions.filter((item) => item.id !== queued.questionId)],
       }));
       setPendingQuestion({
+        transport: queued.transport,
         questionId: queued.questionId,
         questionText: question,
         workspaceId,
