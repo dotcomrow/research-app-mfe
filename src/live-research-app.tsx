@@ -870,9 +870,9 @@ export function LiveResearchApp({
         }
         setPendingQuestion((current) => current?.questionId === pendingQuestion.questionId ? null : current);
       };
-      const deadline = window.setTimeout(() => deliver(new Error("The Signal preview answer timed out.")), 480_000);
-      if (api.watchPreviewAnswer) {
-        void api.watchPreviewAnswer(pendingQuestion.questionId, deliver, controller.signal)
+      const deadline = window.setTimeout(() => deliver(new Error("The Signal answer timed out.")), 480_000);
+      if (api.watchSignalAnswer) {
+        void api.watchSignalAnswer(pendingQuestion.questionId, deliver, controller.signal)
           .then((subscription) => { if (!subscription.ok) deliver(new Error(subscription.error.message)); })
           .catch((error: unknown) => deliver(new Error(messageOf(error))));
       } else {

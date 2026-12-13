@@ -45,7 +45,7 @@
       }
     },
     "operation_schemas": {
-      "preview_answer_request": {
+      "answer_request": {
         "type": "object",
         "required": ["workspaceId", "projectId", "question"],
         "additionalProperties": false,
@@ -55,7 +55,7 @@
           "question": { "type": "string", "minLength": 3, "maxLength": 8000 }
         }
       },
-      "preview_answer_result": {
+      "answer_result": {
         "type": "object",
         "required": ["question", "answer", "citations"],
         "properties": {

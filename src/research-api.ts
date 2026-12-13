@@ -410,7 +410,7 @@ export class ResearchApiError extends Error {
 }
 
 type ShellResearchApi = ReturnType<typeof createResearchApiClient>;
-export type ResearchApiClient = Omit<ShellResearchApi, "watchPreviewAnswer"> & Pick<Partial<ShellResearchApi>, "watchPreviewAnswer">;
+export type ResearchApiClient = Omit<ShellResearchApi, "watchSignalAnswer"> & Pick<Partial<ShellResearchApi>, "watchSignalAnswer">;
 
 const actionPrefix = "gravitee_research_api_";
 
@@ -429,8 +429,9 @@ function operationName(operationId: string): string {
 }
 
 export function createResearchApiClient(runtime: ShellRuntimeV1) {
-  const usePreviewAnswerKafka = runtime.app.releaseChannel === "preview";
-  const submitPreviewAnswer = async (workspaceId: string, projectId: string, question: string) => {
+  const releaseChannel = runtime.app.releaseChannel;
+  const useSignalAnswerKafka = releaseChannel === "preview" || releaseChannel === "production";
+  const submitSignalAnswer = async (workspaceId: string, projectId: string, question: string) => {
     const questionId = crypto.randomUUID();
     const result = await runtime.services.graphql.execute<JsonObject>({
       target: "platform-graphql",
@@ -439,7 +440,7 @@ export function createResearchApiClient(runtime: ShellRuntimeV1) {
       operationName: "SubmitPlatformOperation",
       variables: {input: {
         request_id: questionId,
-        handler: "signal-preview-answer",
+        handler: `signal-${releaseChannel}-answer`,
         operation: "ask",
         payload: {workspaceId, projectId, question},
         expires_in_seconds: 480,
@@ -453,8 +454,8 @@ export function createResearchApiClient(runtime: ShellRuntimeV1) {
     if (response.request_id !== questionId) {
       const first = Array.isArray(result.value.errors) ? asRecord(result.value.errors[0]) : {};
       throw new ResearchApiError(
-        typeof first.message === "string" ? first.message : "The Signal preview answer could not be queued.",
-        "PREVIEW_ANSWER_NOT_QUEUED", true,
+        typeof first.message === "string" ? first.message : "The Signal answer could not be queued.",
+        "SIGNAL_ANSWER_NOT_QUEUED", true,
       );
     }
     return {questionId, status: "queued", transport: "kafka" as const};
@@ -631,11 +632,11 @@ export function createResearchApiClient(runtime: ShellRuntimeV1) {
       return { items: response.questions, pagination: response.pagination ?? { limit, offset, hasMore: response.questions.length === limit } };
     },
     askQuestion: async (workspaceId: string, projectId: string, question: string) =>
-      usePreviewAnswerKafka ? submitPreviewAnswer(workspaceId, projectId, question)
+      useSignalAnswerKafka ? submitSignalAnswer(workspaceId, projectId, question)
         : request<{ questionId: string; status: string; transport?: undefined }>("askQuestion", {
           workspaceId, path: { projectId }, body: { question, filters: {} },
         }),
-    watchPreviewAnswer: (questionId: string, deliver: (result: QuestionResult | Error) => void, signal: AbortSignal) =>
+    watchSignalAnswer: (questionId: string, deliver: (result: QuestionResult | Error) => void, signal: AbortSignal) =>
       runtime.services.operations.subscribe(questionId, (receipt) => {
         if (receipt.state === "succeeded") {
           const result = asRecord(receipt.result);
@@ -646,7 +647,7 @@ export function createResearchApiClient(runtime: ShellRuntimeV1) {
             deliver(new Error("Signal returned an invalid answer."));
           }
         } else if (["failed", "cancelled", "expired", "dead-lettered"].includes(receipt.state)) {
-          deliver(new Error("The Signal preview answer could not be generated."));
+          deliver(new Error("The Signal answer could not be generated."));
         }
       }, {signal}),
     getQuestion: async (workspaceId: string, questionId: string) =>
