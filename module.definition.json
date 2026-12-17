@@ -45,6 +45,120 @@
       }
     },
     "operation_schemas": {
+      "result_actions_load": {
+        "type": "object",
+        "properties": {
+          "workspaceId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "projectId": {
+            "type": "string",
+            "format": "uuid"
+          }
+        },
+        "required": [
+          "workspaceId",
+          "projectId"
+        ],
+        "additionalProperties": false
+      },
+      "result_actions_save": {
+        "type": "object",
+        "properties": {
+          "workspaceId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "projectId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "definition": {
+            "type": "object",
+            "maxProperties": 4
+          },
+          "revision": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "name": {
+            "type": "string",
+            "maxLength": 100
+          },
+          "enabled": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "workspaceId",
+          "projectId",
+          "definition",
+          "revision",
+          "name",
+          "enabled"
+        ],
+        "additionalProperties": false
+      },
+      "result_actions_preview": {
+        "type": "object",
+        "properties": {
+          "workspaceId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "projectId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "resultId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "definition": {
+            "type": "object",
+            "maxProperties": 4
+          }
+        },
+        "required": [
+          "workspaceId",
+          "projectId",
+          "resultId",
+          "definition"
+        ],
+        "additionalProperties": false
+      },
+      "result_actions_test": {
+        "type": "object",
+        "properties": {
+          "workspaceId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "projectId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "resultId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "revision": {
+            "type": "integer",
+            "minimum": 0
+          }
+        },
+        "required": [
+          "workspaceId",
+          "projectId",
+          "resultId",
+          "revision"
+        ],
+        "additionalProperties": false
+      },
+      "result_actions_response": {
+        "type": "object"
+      },
       "answer_request": {
         "type": "object",
         "required": ["workspaceId", "projectId", "question"],

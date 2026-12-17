@@ -926,3 +926,42 @@ textarea.form-control { height: 76px; padding-top: 10px; resize: vertical; }
   .sidebar, .sidebar-backdrop { transition: none; }
   .research-loading-spinner, .answer-loading-spinner, .question-row-spinner { animation-duration: 1.6s; }
 }
+
+.signal-root .result-actions-panel { max-width: 54rem; margin-inline: auto; }
+.signal-root .result-actions-form,
+.signal-root .result-actions-panel fieldset,
+.signal-root .result-action-binding,
+.signal-root .result-actions-panel label:not(.result-action-toggle) {
+  display: grid;
+  gap: .6rem;
+  min-width: 0;
+}
+.signal-root .result-actions-form,
+.signal-root .result-action-test,
+.signal-root .result-action-history { margin-block: 1rem; }
+.signal-root .result-actions-panel fieldset {
+  margin-inline: 0;
+  padding: .85rem;
+  border: 1px solid currentColor;
+  border-radius: .65rem;
+}
+.signal-root .result-actions-panel legend { font-weight: 600; padding-inline: .35rem; }
+.signal-root .result-actions-panel input:not([type="checkbox"]),
+.signal-root .result-actions-panel select { box-sizing: border-box; width: 100%; min-height: 2.75rem; }
+.signal-root .result-action-toggle { display: flex; align-items: center; gap: .6rem; min-height: 2.75rem; }
+.signal-root .result-action-buttons { display: flex; flex-wrap: wrap; gap: .5rem; }
+.signal-root .result-action-buttons button { min-height: 2.75rem; white-space: normal; }
+.signal-root .result-action-preview, .signal-root .result-action-history li { overflow-wrap: anywhere; }
+.signal-root .result-action-preview li span { display: block; }
+.signal-root .result-action-history ul { padding: 0; list-style: none; }
+.signal-root .result-action-history li {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: .5rem 1rem;
+  padding: .65rem 0;
+}
+@media (max-width: 540px) {
+  .signal-root .result-action-buttons button { flex: 1 1 100%; }
+  .signal-root .result-action-history li { display: grid; }
+}

@@ -1,0 +1,257 @@
+import React, { useEffect, useRef, useState } from "react";
+import type { JsonObject } from "@dotcomrow/shell-contract";
+import type { ResultActionApi, ResultActionCommand } from "./result-actions-client";
+
+type Binding = { literal: string } | { reference: { from: string; path: string[] } };
+type MapBlock = { id: string; input: Binding };
+type Draft = {
+  name: string; revision: number; enabled: boolean; threshold: string; contains: string;
+  maps: MapBlock[]; subject: Binding; body: Binding;
+};
+type Sample = { id: string; title: string };
+type Run = { id: string; kind: string; status: string; createdAt: string };
+type Option = { from: string; key: string; label: string };
+
+const sourceOptions: Option[] = [
+  { from: "result", key: "title", label: "Result title" },
+  { from: "result", key: "summary", label: "Result summary" },
+  { from: "result", key: "source", label: "Source type" },
+];
+const ref = (from: string, key: string): Binding => ({ reference: { from, path: [key] } });
+const initialDraft: Draft = {
+  name: "Notify me about matching results", revision: 0, enabled: false, threshold: "0.8", contains: "",
+  maps: [], subject: ref("result", "title"), body: ref("result", "summary"),
+};
+
+function definition(draft: Draft) {
+  return {
+    version: 1, trigger: "research.processing.succeeded",
+    when: { match: "all", conditions: [
+      ...(draft.threshold.trim() ? [{ path: ["confidence"], operator: "atLeast", value: Number(draft.threshold) }] : []),
+      ...(draft.contains.trim() ? [{ path: ["summary"], operator: "contains", value: draft.contains.trim() }] : []),
+    ] },
+    steps: [
+      ...draft.maps.map((block) => ({ id: block.id, action: "map", inputs: { value: block.input } })),
+      { id: "notify", action: "notify", inputs: { subject: draft.subject, body: draft.body } },
+    ],
+  };
+}
+
+function hydrate(reply: JsonObject): Draft {
+  if (!reply.workflow) return initialDraft;
+  const saved = reply.workflow as unknown as {
+    name: string; revision: number; enabled: boolean;
+    definition: {
+      when: { conditions: Array<{ operator: string; value: number | string }> };
+      steps: Array<{ id: string; action: string; inputs: Record<string, Binding> }>;
+    };
+  };
+  const conditions = saved.definition.when.conditions;
+  const notify = saved.definition.steps.find((step) => step.action === "notify");
+  return {
+    name: saved.name, revision: saved.revision, enabled: saved.enabled,
+    threshold: String(conditions.find((condition) => condition.operator === "atLeast")?.value ?? ""),
+    contains: String(conditions.find((condition) => condition.operator === "contains")?.value ?? ""),
+    maps: saved.definition.steps.flatMap((step) => step.action === "map" && step.inputs.value
+      ? [{ id: step.id, input: step.inputs.value }] : []),
+    subject: notify?.inputs.subject ?? initialDraft.subject,
+    body: notify?.inputs.body ?? initialDraft.body,
+  };
+}
+
+function BindingField({ label, value, options, onChange }: {
+  label: string; value: Binding; options: Option[]; onChange: (binding: Binding) => void;
+}) {
+  const selection = "literal" in value ? "text" : value.reference.from + "." + value.reference.path[0];
+  return <div className="result-action-binding">
+    <label><span>{label}</span><select value={selection} onChange={(event) => {
+      const option = options.find((item) => `${item.from}.${item.key}` === event.target.value);
+      onChange(option ? ref(option.from, option.key) : { literal: "" });
+    }}>
+      <option value="text">Custom text</option>
+      {options.map(({ from, key, label }) => <option key={`${from}.${key}`} value={`${from}.${key}`}>{label}</option>)}
+    </select></label>
+    {"literal" in value && <label><span>{label} text</span><input maxLength={240} value={value.literal} onChange={(event) => onChange({ literal: event.target.value })}/></label>}
+  </div>;
+}
+
+export function ResultActions({ api, workspaceId, projectId }: {
+  api: ResultActionApi; workspaceId: string; projectId: string;
+}) {
+  const [draft, setDraft] = useState(initialDraft);
+  const [samples, setSamples] = useState<Sample[]>([]);
+  const [runs, setRuns] = useState<Run[]>([]);
+  const [resultId, setResultId] = useState("");
+  const [preview, setPreview] = useState<JsonObject | null>(null);
+  const [busy, setBusy] = useState("load");
+  const [ready, setReady] = useState(false);
+  const [dirty, setDirty] = useState(false);
+  const [status, setStatus] = useState("");
+  const [error, setError] = useState("");
+  const controller = useRef(new AbortController());
+
+  function request(operation: ResultActionCommand, payload: JsonObject = {}) {
+    return api(operation, { workspaceId, projectId, ...payload }, controller.current.signal);
+  }
+
+  function applyLoad(reply: JsonObject, replaceDraft: boolean) {
+    if (replaceDraft) {
+      setDraft(hydrate(reply));
+      setDirty(false);
+      setPreview(null);
+    }
+    const results = Array.isArray(reply.results) ? reply.results as unknown as Sample[] : [];
+    setSamples(results);
+    setResultId((current) => results.some((item) => item.id === current) ? current : (results[0]?.id ?? ""));
+    setRuns(Array.isArray(reply.runs) ? reply.runs as unknown as Run[] : []);
+    setReady(true);
+  }
+
+  async function perform(label: string, task: () => Promise<void>) {
+    const session = controller.current;
+    setBusy(label);
+    setError("");
+    setStatus("");
+    try { await task(); }
+    catch (caught) {
+      if (!session.signal.aborted) setError(caught instanceof Error ? caught.message : "Result actions could not complete this request.");
+    } finally {
+      if (!session.signal.aborted) setBusy("");
+    }
+  }
+
+  useEffect(() => {
+    const session = new AbortController();
+    controller.current = session;
+    void perform("load", async () => {
+      const reply = await api("load", { workspaceId, projectId }, session.signal);
+      if (!session.signal.aborted) applyLoad(reply, true);
+    });
+    return () => session.abort();
+  }, [api, workspaceId, projectId]);
+
+  function update(edit: Partial<Draft>) {
+    setDirty(true);
+    setPreview(null);
+    setDraft((current) => ({ ...current, ...edit }));
+  }
+
+  function setMaps(maps: MapBlock[]) {
+    const ids = new Set(maps.map((block) => block.id));
+    const repair = (binding: Binding, earlier: Set<string>) =>
+      "reference" in binding && binding.reference.from !== "result" && !earlier.has(binding.reference.from)
+        ? { literal: "" } : binding;
+    const earlier = new Set<string>();
+    const valid = maps.map((block) => {
+      const input = repair(block.input, earlier);
+      earlier.add(block.id);
+      return { ...block, input };
+    });
+    update({ maps: valid, subject: repair(draft.subject, ids), body: repair(draft.body, ids) });
+  }
+
+  function move(index: number, direction: number) {
+    const blocks = [...draft.maps];
+    const current = blocks[index], neighbor = blocks[index + direction];
+    if (!current || !neighbor) return;
+    blocks[index] = neighbor;
+    blocks[index + direction] = current;
+    setMaps(blocks);
+  }
+
+  const optionsThrough = (count: number) => [
+    ...sourceOptions, ...draft.maps.slice(0, count).map((block, index) => ({
+      from: block.id, key: "value", label: `Map value ${index + 1} output`,
+    })),
+  ];
+
+  function save() {
+    return perform("save", async () => {
+      const reply = await request("save", {
+        name: draft.name, revision: draft.revision, enabled: draft.enabled, definition: definition(draft),
+      });
+      setDraft(hydrate(reply));
+      setDirty(false);
+      setStatus("Workflow saved.");
+    });
+  }
+
+  return <section className="panel result-actions-panel" aria-busy={Boolean(busy)}>
+    <div className="panel-head"><div><h1>Result actions</h1><p>Set up a notification for new results in this project.</p></div></div>
+    {status && <p role="status">{status}</p>}
+    {error && <p role="alert" className="error-banner">{error}</p>}
+    {!ready ? <button type="button" className="button subtle" disabled={Boolean(busy)}
+      onClick={() => void perform("load", async () => applyLoad(await request("load"), true))}>{busy ? "Loading…" : "Retry loading"}</button> : <>
+      <form className="result-actions-form" onSubmit={(event) => { event.preventDefault(); void save(); }}>
+        <fieldset disabled={Boolean(busy)}>
+          <legend>Workflow</legend>
+          <label><span>Name</span><input value={draft.name} required maxLength={100} onChange={(event) => update({ name: event.target.value })}/></label>
+          <label className="result-action-toggle"><input type="checkbox" checked={draft.enabled} onChange={(event) => update({ enabled: event.target.checked })}/>
+            <span>Run on newly saved results</span></label>
+        </fieldset>
+        <fieldset disabled={Boolean(busy)}>
+          <legend>Match a result</legend>
+          <label><span>Minimum confidence</span><input type="number" min="0" max="1" step="0.01" value={draft.threshold} onChange={(event) => update({ threshold: event.target.value })}/></label>
+          <label><span>Summary contains</span><input value={draft.contains} maxLength={500} onChange={(event) => update({ contains: event.target.value })}/></label>
+        </fieldset>
+        {draft.maps.map((block, index) => <fieldset disabled={Boolean(busy)} key={block.id}>
+          <legend>Map value {index + 1}</legend>
+          <BindingField label="Output value" value={block.input} options={optionsThrough(index)}
+            onChange={(input) => update({ maps: draft.maps.map((item) => item.id === block.id ? { ...item, input } : item) })}/>
+          <div className="result-action-buttons">
+            <button type="button" className="button subtle" disabled={index === 0} onClick={() => move(index, -1)}>Move up</button>
+            <button type="button" className="button subtle" disabled={index === draft.maps.length - 1} onClick={() => move(index, 1)}>Move down</button>
+            <button type="button" className="button subtle" onClick={() => setMaps(draft.maps.filter((item) => item.id !== block.id))}>Remove</button>
+          </div>
+        </fieldset>)}
+        <button type="button" className="button subtle" disabled={Boolean(busy) || draft.maps.length >= 9}
+          onClick={() => update({ maps: [...draft.maps, { id: "map-" + crypto.randomUUID(), input: ref("result", "summary") }] })}>Add mapping step</button>
+        <fieldset disabled={Boolean(busy)}>
+          <legend>Send a browser notification</legend>
+          <p>Uses your saved notification device preference.</p>
+          <BindingField label="Title" value={draft.subject} options={optionsThrough(draft.maps.length)} onChange={(subject) => update({ subject })}/>
+          <BindingField label="Message" value={draft.body} options={optionsThrough(draft.maps.length)} onChange={(body) => update({ body })}/>
+        </fieldset>
+        <button type="submit" className="button primary" disabled={Boolean(busy) || !dirty}>{busy === "save" ? "Saving…" : "Save workflow"}</button>
+      </form>
+
+      <fieldset className="result-action-test" disabled={Boolean(busy)}>
+        <legend>Preview and test</legend>
+        <label><span>Saved result</span><select value={resultId} onChange={(event) => { setResultId(event.target.value); setPreview(null); }}>
+          {!samples.length && <option value="">No processed results yet</option>}
+          {samples.map((result) => <option key={result.id} value={result.id}>{result.title}</option>)}
+        </select></label>
+        <div className="result-action-buttons">
+          <button type="button" className="button subtle" disabled={!resultId} onClick={() => void perform("preview", async () => {
+            setPreview(await request("preview", { resultId, definition: definition(draft) }));
+          })}>Preview result</button>
+          <button type="button" className="button primary" disabled={!resultId || !draft.revision || dirty} onClick={() => void perform("test", async () => {
+            await request("test", { resultId, revision: draft.revision });
+            setStatus("Test notification requested. Check your selected device or All devices.");
+            applyLoad(await request("load"), false);
+          })}>Send test notification</button>
+        </div>
+        {preview && (preview.message ? <div className="result-action-preview">
+          <strong>{String((preview.message as JsonObject).subject || "")}</strong>
+          <p>{String((preview.message as JsonObject).body || "")}</p>
+          {Array.isArray(preview.steps) && <ol>{preview.steps.map((step, index) => {
+            const item = step as JsonObject;
+            return <li key={String(item.id)}>{item.action === "map" ? `Map value ${index + 1}` : "Notification"}
+              {item.action === "map" && <span>{String((item.output as JsonObject).value ?? "")}</span>}
+            </li>;
+          })}</ol>}
+        </div> : <p role="status">This result does not match the workflow.</p>)}
+      </fieldset>
+      <section className="result-action-history">
+        <div className="panel-head"><h2>Recent runs</h2>
+          <button type="button" className="button subtle" disabled={Boolean(busy)}
+            onClick={() => void perform("refresh", async () => applyLoad(await request("load"), false))}>Refresh runs</button></div>
+        {runs.length === 0 ? <p>No runs yet.</p> : <ul>{runs.map((run) => <li key={run.id}>
+          <span>{run.kind === "test" ? "Test notification" : "Result notification"}</span>
+          <time dateTime={run.createdAt}>{new Date(run.createdAt).toLocaleString()}</time>
+          <strong>{run.status === "queued" ? "Handed to notifications" : run.status === "cancelled" ? "Cancelled" : "Pending"}</strong>
+        </li>)}</ul>}
+      </section>
+    </>}
+  </section>;
+}

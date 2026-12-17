@@ -6,7 +6,7 @@ import { ModalLayer } from "./modal-layer";
 import type { ResearchNavigationStore } from "./research-navigation";
 import { USER_PREFERENCES_OPEN_EVENT } from "./research-preferences";
 
-export type ResearchView = "overview" | "opportunities" | "signals" | "projects" | "sources" | "programs" | "investigations" | "reports" | "preferences" | "storage" | "settings";
+export type ResearchView = "overview" | "opportunities" | "signals" | "projects" | "sources" | "programs" | "investigations" | "reports" | "preferences" | "storage" | "settings" | "result-actions";
 type View = ResearchView;
 export type IconName = "overview" | "spark" | "pulse" | "folder" | "network" | "report" | "storage" | "trash" | "close" | "menu" | "search" | "plus" | "more" | "arrow" | "watch" | "check" | "feature" | "pain" | "strength" | "download" | "external";
 export type ThemeMode = "auto" | "light" | "dark";
@@ -278,7 +278,7 @@ export function SignalApp({
   </div>;
 }
 
-const viewLabels: Record<View, string> = { overview: "Overview", opportunities: "Opportunities", signals: "Signal monitor", projects: "Research projects", sources: "Sources", programs: "Continuous scanning", investigations: "Investigations", reports: "Reports", preferences: "Rules & tuning", storage: "Storage", settings: "Preferences" };
+const viewLabels: Record<View, string> = { overview: "Overview", opportunities: "Opportunities", signals: "Signal monitor", projects: "Research projects", sources: "Sources", programs: "Continuous scanning", investigations: "Investigations", reports: "Reports", preferences: "Rules & tuning", storage: "Storage", settings: "Preferences", "result-actions": "Result actions" };
 
 function PreferencesPreview() {
   return <><PageHead kicker="Personal settings" title="Make Signal comfortable to use." description="Preference persistence is available when the application is connected to the Suncoast shell."/><section className="panel preferences-preview"><div className="panel-head"><div><h2>Application preferences</h2><p>Connect the live Research application to save guided-setup and font-size choices.</p></div></div></section></>;

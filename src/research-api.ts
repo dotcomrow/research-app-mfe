@@ -1,3 +1,4 @@
+import { createResultActionsClient } from "./result-actions-client";
 import type { JsonObject, JsonValue, ShellRuntimeV1 } from "@dotcomrow/shell-contract";
 
 export type Workspace = {
@@ -410,7 +411,7 @@ export class ResearchApiError extends Error {
 }
 
 type ShellResearchApi = ReturnType<typeof createResearchApiClient>;
-export type ResearchApiClient = Omit<ShellResearchApi, "watchSignalAnswer"> & Pick<Partial<ShellResearchApi>, "watchSignalAnswer">;
+export type ResearchApiClient = Omit<ShellResearchApi, "watchSignalAnswer" | "resultActions"> & Pick<Partial<ShellResearchApi>, "watchSignalAnswer" | "resultActions">;
 
 const actionPrefix = "gravitee_research_api_";
 
@@ -505,6 +506,7 @@ export function createResearchApiClient(runtime: ShellRuntimeV1) {
   };
 
   return {
+    resultActions: releaseChannel === "preview" ? createResultActionsClient(runtime) : undefined,
     getStorageEntitlement: async () =>
       (await request<{ entitlement: StorageEntitlement }>("getStorageEntitlement")).entitlement,
     listWorkspaces: async () => (await request<{ workspaces: Workspace[] }>("listWorkspaces")).workspaces,

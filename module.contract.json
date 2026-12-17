@@ -50,7 +50,7 @@
     {
       "name": "operations",
       "level": "optional",
-      "reason": "Watch Signal answers through the shared GraphQL WebSocket.",
+      "reason": "Watch Signal answers and Result actions through the shared GraphQL WebSocket.",
       "configuration": {
         "target": "platform-graphql",
         "realtimeTarget": "platform-graphql",
@@ -111,6 +111,122 @@
             "requiresForeground": false,
             "requiresConfirmation": false,
             "resultRetentionSeconds": 480
+          },
+          {
+            "type": "signal.preview.result-actions.load",
+            "version": "1.0.0",
+            "description": "Load project Result actions and recent runs.",
+            "handler": "signal-preview-result-actions",
+            "operation": "load",
+            "requestSchema": {
+              "uri": "./module.definition.json#/io/operation_schemas/result_actions_load"
+            },
+            "resultSchema": {
+              "uri": "./module.definition.json#/io/operation_schemas/result_actions_response"
+            },
+            "safety": "read",
+            "idempotencyRequired": true,
+            "offlineEligible": false,
+            "cancelable": false,
+            "defaultPriority": "normal",
+            "allowedPriorities": [
+              "normal"
+            ],
+            "maxPayloadBytes": 40000,
+            "maxResultBytes": 262144,
+            "defaultTimeoutSeconds": 30,
+            "maxQueueSeconds": 60,
+            "maxAttempts": 1,
+            "requiresForeground": false,
+            "requiresConfirmation": false,
+            "resultRetentionSeconds": 600
+          },
+          {
+            "type": "signal.preview.result-actions.save",
+            "version": "1.0.0",
+            "description": "Save and enable or pause project Result actions.",
+            "handler": "signal-preview-result-actions",
+            "operation": "save",
+            "requestSchema": {
+              "uri": "./module.definition.json#/io/operation_schemas/result_actions_save"
+            },
+            "resultSchema": {
+              "uri": "./module.definition.json#/io/operation_schemas/result_actions_response"
+            },
+            "safety": "idempotent-write",
+            "idempotencyRequired": true,
+            "offlineEligible": false,
+            "cancelable": false,
+            "defaultPriority": "normal",
+            "allowedPriorities": [
+              "normal"
+            ],
+            "maxPayloadBytes": 40000,
+            "maxResultBytes": 262144,
+            "defaultTimeoutSeconds": 30,
+            "maxQueueSeconds": 60,
+            "maxAttempts": 1,
+            "requiresForeground": false,
+            "requiresConfirmation": false,
+            "resultRetentionSeconds": 600
+          },
+          {
+            "type": "signal.preview.result-actions.preview",
+            "version": "1.0.0",
+            "description": "Preview criteria and mapped inputs using a saved result.",
+            "handler": "signal-preview-result-actions",
+            "operation": "preview",
+            "requestSchema": {
+              "uri": "./module.definition.json#/io/operation_schemas/result_actions_preview"
+            },
+            "resultSchema": {
+              "uri": "./module.definition.json#/io/operation_schemas/result_actions_response"
+            },
+            "safety": "read",
+            "idempotencyRequired": true,
+            "offlineEligible": false,
+            "cancelable": false,
+            "defaultPriority": "normal",
+            "allowedPriorities": [
+              "normal"
+            ],
+            "maxPayloadBytes": 40000,
+            "maxResultBytes": 262144,
+            "defaultTimeoutSeconds": 30,
+            "maxQueueSeconds": 60,
+            "maxAttempts": 1,
+            "requiresForeground": false,
+            "requiresConfirmation": false,
+            "resultRetentionSeconds": 600
+          },
+          {
+            "type": "signal.preview.result-actions.test",
+            "version": "1.0.0",
+            "description": "Queue a test notification for a matching saved result.",
+            "handler": "signal-preview-result-actions",
+            "operation": "test",
+            "requestSchema": {
+              "uri": "./module.definition.json#/io/operation_schemas/result_actions_test"
+            },
+            "resultSchema": {
+              "uri": "./module.definition.json#/io/operation_schemas/result_actions_response"
+            },
+            "safety": "idempotent-write",
+            "idempotencyRequired": true,
+            "offlineEligible": false,
+            "cancelable": false,
+            "defaultPriority": "normal",
+            "allowedPriorities": [
+              "normal"
+            ],
+            "maxPayloadBytes": 40000,
+            "maxResultBytes": 262144,
+            "defaultTimeoutSeconds": 30,
+            "maxQueueSeconds": 60,
+            "maxAttempts": 1,
+            "requiresForeground": false,
+            "requiresConfirmation": false,
+            "resultRetentionSeconds": 600
           }
         ]
       }
