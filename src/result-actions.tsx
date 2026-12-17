@@ -1,5 +1,6 @@
 import React, { useEffect, useRef, useState } from "react";
 import type { JsonObject } from "@dotcomrow/shell-contract";
+import { ApiWorkflowEditor, type ApiWorkflow, type ApiWorkflowRun } from "./api-workflow-editor";
 import type { ResultActionApi, ResultActionCommand } from "./result-actions-client";
 
 type Binding = { literal: string } | { reference: { from: string; path: string[] } };
@@ -79,6 +80,8 @@ export function ResultActions({ api, workspaceId, projectId }: {
   api: ResultActionApi; workspaceId: string; projectId: string;
 }) {
   const [draft, setDraft] = useState(initialDraft);
+  const [selected, setSelected] = useState<"result" | "api">("result");
+  const [apiDetails, setApiDetails] = useState<JsonObject>({});
   const [samples, setSamples] = useState<Sample[]>([]);
   const [runs, setRuns] = useState<Run[]>([]);
   const [resultId, setResultId] = useState("");
@@ -95,6 +98,7 @@ export function ResultActions({ api, workspaceId, projectId }: {
   }
 
   function applyLoad(reply: JsonObject, replaceDraft: boolean) {
+    setApiDetails(reply);
     if (replaceDraft) {
       setDraft(hydrate(reply));
       setDirty(false);
@@ -176,12 +180,28 @@ export function ResultActions({ api, workspaceId, projectId }: {
     });
   }
 
+  const apiChannel = apiDetails.apiReleaseChannel;
+  const supportsApi = apiChannel === "preview" || apiChannel === "production";
+
   return <section className="panel result-actions-panel" aria-busy={Boolean(busy)}>
-    <div className="panel-head"><div><h1>Result actions</h1><p>Set up a notification for new results in this project.</p></div></div>
+    <div className="panel-head"><div><h1>Result actions</h1><p>Configure what starts a workflow and what it does.</p></div></div>
     {status && <p role="status">{status}</p>}
     {error && <p role="alert" className="error-banner">{error}</p>}
     {!ready ? <button type="button" className="button subtle" disabled={Boolean(busy)}
       onClick={() => void perform("load", async () => applyLoad(await request("load"), true))}>{busy ? "Loading…" : "Retry loading"}</button> : <>
+      {supportsApi && <div className="result-action-buttons" role="group" aria-label="Workflow trigger">
+        <button type="button" className={`button ${selected === "result" ? "primary" : "subtle"}`}
+          aria-pressed={selected === "result"} onClick={() => setSelected("result")}>Saved result</button>
+        <button type="button" className={`button ${selected === "api" ? "primary" : "subtle"}`}
+          aria-pressed={selected === "api"} onClick={() => setSelected("api")}>API request</button>
+      </div>}
+      {supportsApi && <div hidden={selected !== "api"}>
+        <ApiWorkflowEditor channel={apiChannel} api={api} workspaceId={workspaceId} projectId={projectId}
+          initial={(apiDetails.apiWorkflow ?? null) as unknown as ApiWorkflow | null}
+          initialRuns={Array.isArray(apiDetails.apiRuns) ? apiDetails.apiRuns as unknown as ApiWorkflowRun[] : []}
+          signal={controller.current.signal} onLoad={(reply) => setApiDetails((current) => ({ ...current, ...reply }))}/>
+      </div>}
+      <div hidden={selected === "api" && supportsApi}>
       <form className="result-actions-form" onSubmit={(event) => { event.preventDefault(); void save(); }}>
         <fieldset disabled={Boolean(busy)}>
           <legend>Workflow</legend>
@@ -252,6 +272,7 @@ export function ResultActions({ api, workspaceId, projectId }: {
           <strong>{run.status === "queued" ? "Handed to notifications" : run.status === "cancelled" ? "Cancelled" : "Pending"}</strong>
         </li>)}</ul>}
       </section>
+      </div>
     </>}
   </section>;
 }
