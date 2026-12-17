@@ -1,6 +1,7 @@
 import React, { useEffect, useRef, useState } from "react";
 import type { JsonObject } from "@dotcomrow/shell-contract";
 import { ApiWorkflowEditor, type ApiWorkflow, type ApiWorkflowRun } from "./api-workflow-editor";
+import { FindingWorkflowEditor } from "./finding-workflow-editor";
 import type { ResultActionApi, ResultActionCommand } from "./result-actions-client";
 
 type Binding = { literal: string } | { reference: { from: string; path: string[] } };
@@ -76,11 +77,11 @@ function BindingField({ label, value, options, onChange }: {
   </div>;
 }
 
-export function ResultActions({ api, workspaceId, projectId }: {
-  api: ResultActionApi; workspaceId: string; projectId: string;
+export function ResultActions({ api, workspaceId, projectId, onOpenInvestigations }: {
+  api: ResultActionApi; workspaceId: string; projectId: string; onOpenInvestigations?: () => void;
 }) {
   const [draft, setDraft] = useState(initialDraft);
-  const [selected, setSelected] = useState<"result" | "api">("result");
+  const [selected, setSelected] = useState<"result" | "api" | "finding">("result");
   const [apiDetails, setApiDetails] = useState<JsonObject>({});
   const [samples, setSamples] = useState<Sample[]>([]);
   const [runs, setRuns] = useState<Run[]>([]);
@@ -194,6 +195,8 @@ export function ResultActions({ api, workspaceId, projectId }: {
           aria-pressed={selected === "result"} onClick={() => setSelected("result")}>Saved result</button>
         <button type="button" className={`button ${selected === "api" ? "primary" : "subtle"}`}
           aria-pressed={selected === "api"} onClick={() => setSelected("api")}>API request</button>
+        <button type="button" className={`button ${selected === "finding" ? "primary" : "subtle"}`}
+          aria-pressed={selected === "finding"} onClick={() => setSelected("finding")}>Saved finding</button>
       </div>}
       {supportsApi && <div hidden={selected !== "api"}>
         <ApiWorkflowEditor channel={apiChannel} api={api} workspaceId={workspaceId} projectId={projectId}
@@ -201,7 +204,9 @@ export function ResultActions({ api, workspaceId, projectId }: {
           initialRuns={Array.isArray(apiDetails.apiRuns) ? apiDetails.apiRuns as unknown as ApiWorkflowRun[] : []}
           signal={controller.current.signal} onLoad={(reply) => setApiDetails((current) => ({ ...current, ...reply }))}/>
       </div>}
-      <div hidden={selected === "api" && supportsApi}>
+      {supportsApi && selected === "finding" && <FindingWorkflowEditor api={api} workspaceId={workspaceId}
+        projectId={projectId} onOpenInvestigations={onOpenInvestigations} />}
+      <div hidden={selected !== "result" && supportsApi}>
       <form className="result-actions-form" onSubmit={(event) => { event.preventDefault(); void save(); }}>
         <fieldset disabled={Boolean(busy)}>
           <legend>Workflow</legend>
