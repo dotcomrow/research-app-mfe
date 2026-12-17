@@ -11,14 +11,15 @@ function record(value: unknown): JsonObject {
 
 export function createResultActionsClient(runtime: ShellRuntimeV1): ResultActionApi {
   return async (operation, payload, signal) => {
-    if (runtime.app.releaseChannel !== "preview") throw new Error("Result actions are available in Signal preview.");
+    const channel = runtime.app.releaseChannel;
+    if (channel !== "preview" && channel !== "production") throw new Error("Result actions require a deployed Signal app.");
     const requestId = crypto.randomUUID();
     const reply = await runtime.services.graphql.execute<JsonObject>({
       target: "platform-graphql",
       transport: "websocket",
       document: "mutation SubmitPlatformOperation($input: json!) { publish_async_request(input: $input) }",
       operationName: "SubmitPlatformOperation",
-      variables: { input: { request_id: requestId, handler: "signal-preview-result-actions", operation, payload, expires_in_seconds: 60 } },
+      variables: { input: { request_id: requestId, handler: `signal-${channel}-result-actions`, operation, payload, expires_in_seconds: 60 } },
       idempotencyKey: requestId,
       signal,
       cacheMode: "bypass",

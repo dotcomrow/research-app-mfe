@@ -431,7 +431,7 @@ function operationName(operationId: string): string {
 
 export function createResearchApiClient(runtime: ShellRuntimeV1) {
   const releaseChannel = runtime.app.releaseChannel;
-  const useSignalAnswerKafka = releaseChannel === "preview" || releaseChannel === "production";
+  const useSignalKafka = releaseChannel === "preview" || releaseChannel === "production";
   const submitSignalAnswer = async (workspaceId: string, projectId: string, question: string) => {
     const questionId = crypto.randomUUID();
     const result = await runtime.services.graphql.execute<JsonObject>({
@@ -506,7 +506,7 @@ export function createResearchApiClient(runtime: ShellRuntimeV1) {
   };
 
   return {
-    resultActions: releaseChannel === "preview" ? createResultActionsClient(runtime) : undefined,
+    resultActions: useSignalKafka ? createResultActionsClient(runtime) : undefined,
     getStorageEntitlement: async () =>
       (await request<{ entitlement: StorageEntitlement }>("getStorageEntitlement")).entitlement,
     listWorkspaces: async () => (await request<{ workspaces: Workspace[] }>("listWorkspaces")).workspaces,
@@ -634,7 +634,7 @@ export function createResearchApiClient(runtime: ShellRuntimeV1) {
       return { items: response.questions, pagination: response.pagination ?? { limit, offset, hasMore: response.questions.length === limit } };
     },
     askQuestion: async (workspaceId: string, projectId: string, question: string) =>
-      useSignalAnswerKafka ? submitSignalAnswer(workspaceId, projectId, question)
+      useSignalKafka ? submitSignalAnswer(workspaceId, projectId, question)
         : request<{ questionId: string; status: string; transport?: undefined }>("askQuestion", {
           workspaceId, path: { projectId }, body: { question, filters: {} },
         }),
