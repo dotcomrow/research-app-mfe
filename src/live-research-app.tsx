@@ -1548,12 +1548,10 @@ export function LiveResearchApp({
         <section className="entitlement-card" aria-labelledby="storage-entitlement-title">
           <span className="entitlement-icon"><Icon name="storage"/></span>
           <div className="eyebrow">Research access confirmed</div>
-          <h1 id="storage-entitlement-title">Choose a storage tier to continue.</h1>
-          <p>Your Google account can sign in, but it does not currently have a Research storage subscription. A storage group is required before projects, collection tasks, or stored research become available.</p>
-          <div className="entitlement-tiers" aria-label="Available storage tiers">
-            <div><strong>1 GB</strong><span>Starter storage</span></div>
-            <div><strong>5 GB</strong><span>Expanded storage</span></div>
-            <div><strong>10 GB</strong><span>Advanced storage</span></div>
+          <h1 id="storage-entitlement-title">Add storage to continue.</h1>
+          <p>A Signal storage subscription is required to use projects, collection tasks, and saved research.</p>
+          <div className="entitlement-plan">
+            <span>Available storage plan</span><strong>1 GB</strong>
           </div>
           <div className="entitlement-note"><Icon name="check"/><span>Research application membership is active. Storage enrollment is still required.</span></div>
           <button className="button primary" disabled={loading} onClick={() => void bootstrap()}><Icon name="pulse"/>{loading ? "Checking membership" : "Check membership again"}</button>

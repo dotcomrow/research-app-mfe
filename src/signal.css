@@ -796,11 +796,8 @@ textarea.form-control { height: 76px; padding-top: 10px; resize: vertical; }
 .entitlement-icon svg { width: 28px; height: 28px; }
 .entitlement-card h1 { max-width: 470px; margin: 8px auto 12px; color: var(--ink); font-size: clamp(28px, 5vw, 42px); line-height: 1.05; letter-spacing: -.045em; }
 .entitlement-card > p { max-width: 530px; margin: 0 auto; color: var(--muted); font-size: 13px; line-height: 1.65; }
-.entitlement-tiers { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px; margin: 24px 0 16px; }
-.entitlement-tiers div { padding: 16px 10px; border: 1px solid var(--line); border-radius: 14px; background: var(--surface-muted); }
-.entitlement-tiers strong, .entitlement-tiers span { display: block; }
-.entitlement-tiers strong { color: var(--ink); font-size: 20px; }
-.entitlement-tiers span { margin-top: 4px; color: var(--muted); font-size: 9px; }
+.entitlement-plan { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 16px; margin: 24px 0 16px; padding: 13px 15px; border: 1px solid var(--line); border-radius: 14px; background: var(--surface-muted); color: var(--muted); text-align: left; font-size: 13px; }
+.entitlement-plan strong { color: var(--ink); font-size: 20px; }
 .entitlement-note { display: flex; gap: 9px; align-items: flex-start; margin-bottom: 18px; padding: 12px 14px; border: 1px solid var(--line); border-radius: 12px; background: var(--surface-muted); color: var(--muted); text-align: left; font-size: 10px; line-height: 1.5; }
 .entitlement-note svg { flex: 0 0 auto; width: 16px; color: var(--success); }
 .entitlement-card > .button { width: 100%; min-height: 46px; }
@@ -894,9 +891,6 @@ textarea.form-control { height: 76px; padding-top: 10px; resize: vertical; }
   .font-size-preference p { min-height: 0; }
   .button.compact { min-height: 40px; height: 40px; padding-right: 14px; padding-left: 14px; }
   .entitlement-card { padding: 26px 18px; border-radius: 20px; }
-  .entitlement-tiers { grid-template-columns: 1fr; }
-  .entitlement-tiers div { display: flex; align-items: center; justify-content: space-between; padding: 13px 15px; text-align: left; }
-  .entitlement-tiers span { margin-top: 0; }
   .storage-summary { grid-template-columns: 1fr; gap: 12px; padding: 17px; }
   .storage-ring { display: none; }
   .storage-summary-progress { display: block; }
