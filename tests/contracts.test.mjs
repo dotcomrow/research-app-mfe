@@ -31,10 +31,12 @@ test("research storage requires both application and tier membership", async () 
   ]);
   assert.match(apiSource, /getStorageEntitlement/);
   assert.match(liveAppSource, /entitlement\.entitlementStatus === "missing"/);
-  assert.match(liveAppSource, /Choose a storage tier to continue/);
+  const storageGate = liveAppSource.match(/<section className="entitlement-card"[\s\S]*?<\/section>/)?.[0] ?? "";
+  assert.match(storageGate, /Add storage to continue/);
+  assert.deepEqual([...storageGate.matchAll(/<strong>(\d+ GB)<\/strong>/g)].map(([, plan]) => plan), ["1 GB"]);
   assert.match(liveAppSource, /A 1 GB, 5 GB, or 10 GB subscription group/);
   assert.match(styles, /\.entitlement-gate/);
-  assert.match(styles, /\.entitlement-tiers/);
+  assert.match(styles, /\.entitlement-plan/);
 });
 
 test("research views use shell-owned address-bar navigation", async () => {
