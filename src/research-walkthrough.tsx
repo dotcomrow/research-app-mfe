@@ -316,6 +316,24 @@ const steps: WalkthroughStep[] = [
       <div className="walkthrough-callout"><strong>You are finished when</strong><span>You can explain the finding, show the independent evidence behind it, identify important uncertainty, and decide the next action—investigate, monitor, reject, or validate outside the app.</span></div>
     </>,
   },
+  {
+    eyebrow: "Step 13 · Automate",
+    title: "Connect Signal workflows to results and APIs",
+    summary: "Choose what starts the workflow and map the data that each step passes forward.",
+    icon: "spark",
+    view: "result-actions",
+    actionLabel: "Open Result actions",
+    body: <>
+      <p>Open a project and choose <strong>Result actions</strong>. Use the <strong>Saved result</strong> tab to match new research results and send a browser notification through your saved device preference. You can preview the message with an existing result.</p>
+      <p>Use <strong>API request</strong> when another system should start the workflow through Signal’s authenticated GraphQL service.</p>
+      <ol>
+        <li><strong>Triggered by API</strong><span>Declare the input field the caller will send, such as <code>query</code>.</span></li>
+        <li><strong>Call a web service</strong><span>Choose a public HTTPS JSON endpoint and map the value into a request field, such as <code>check</code>.</span></li>
+        <li><strong>Map the response</strong><span>Pick a response path, such as <code>json.check</code>, and give the output field a name, such as <code>mappedResult</code>.</span></li>
+      </ol>
+      <p>Expand <strong>GraphQL integration guide</strong> for your environment’s endpoint, OAuth authorization, example requests, and the operation receipt subscription. Use <strong>API runs</strong> to inspect the mapped result after execution.</p>
+    </>,
+  },
 ];
 
 export const RESEARCH_WALKTHROUGH_STEP_COUNT = steps.length;
