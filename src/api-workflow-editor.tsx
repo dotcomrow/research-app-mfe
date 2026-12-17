@@ -1,5 +1,6 @@
 import React, { useRef, useState } from "react";
 import type { JsonObject } from "@dotcomrow/shell-contract";
+import { WorkflowIntegrationCredentials } from "./workflow-integration-credentials";
 import { WorkflowGraphqlDocs } from "./workflow-graphql-docs";
 import type { ResultActionApi } from "./result-actions-client";
 
@@ -158,6 +159,9 @@ export function ApiWorkflowEditor({ channel, api, workspaceId, projectId, initia
       </fieldset>
       <button className="button primary" type="submit" disabled={busy || !dirty}>{busy ? "Working…" : "Save API workflow"}</button>
     </form>
+
+    <WorkflowIntegrationCredentials key={channel + workspaceId + projectId} api={api} channel={channel}
+      workspaceId={workspaceId} projectId={projectId} workflowId={workflow?.id} signal={signal} />
 
     <WorkflowGraphqlDocs channel={channel} workspaceId={workspaceId} projectId={projectId}
       workflowId={workflow?.id} inputField={workflow?.definition.inputField ?? draft.inputField} />
