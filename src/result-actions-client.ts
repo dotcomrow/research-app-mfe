@@ -1,6 +1,6 @@
 import type { JsonObject, ShellRuntimeV1 } from "@dotcomrow/shell-contract";
 
-export type ResultActionCommand = "load" | "save" | "preview" | "test";
+export type ResultActionCommand = "load" | "save" | "preview" | "test" | "api-save";
 export type ResultActionApi = (
   operation: ResultActionCommand, payload: JsonObject, signal: AbortSignal
 ) => Promise<JsonObject>;

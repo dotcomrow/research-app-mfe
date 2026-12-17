@@ -965,3 +965,9 @@ textarea.form-control { height: 76px; padding-top: 10px; resize: vertical; }
   .signal-root .result-action-buttons button { flex: 1 1 100%; }
   .signal-root .result-action-history li { display: grid; }
 }
+
+.signal-root .api-workflow-example summary,
+.signal-root .api-workflow-run summary { min-height: 2.75rem; align-content: center; cursor: pointer; }
+.signal-root .api-workflow-example pre,
+.signal-root .api-workflow-run pre { max-width: 100%; white-space: pre-wrap; overflow-wrap: anywhere; }
+.signal-root .api-workflow-run details { min-width: 0; flex-basis: 100%; }
