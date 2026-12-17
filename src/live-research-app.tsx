@@ -1026,9 +1026,9 @@ export function LiveResearchApp({
       return;
     }
     setError("");
-    advanceGuidedSetup("preferences");
-    notify("The cited answer is ready; review your preferences to finish setup");
-  }, [answer?.question.id, answer?.question.status, guidedSetup.acknowledgedStage, guidedSetup.active, guidedSetup.stage, guidedSetup.questionId]);
+    advanceGuidedSetup(api.resultActions ? "workflows" : "preferences");
+    notify("The cited answer is ready");
+  }, [answer?.question.id, answer?.question.status, api.resultActions, guidedSetup.acknowledgedStage, guidedSetup.active, guidedSetup.stage, guidedSetup.questionId]);
 
   const chooseProject = async (nextProjectId: string) => {
     setProjectId(nextProjectId);
@@ -1370,6 +1370,7 @@ export function LiveResearchApp({
       else if (guidedSetup.stage === "investigation-review") changeView("investigations");
       else if (guidedSetup.stage === "program" || guidedSetup.stage === "program-review") changeView("programs");
       else if (guidedSetup.stage === "question" || guidedSetup.stage === "answer") changeView("reports");
+      else if (guidedSetup.stage === "workflows") changeView(api.resultActions ? "result-actions" : "settings");
       else if (guidedSetup.stage === "preferences") changeView("settings");
       return;
     }
@@ -1418,7 +1419,7 @@ export function LiveResearchApp({
     saveGuidedSetup({
       ...guidedSetup,
       acknowledgedStage: guidedSetup.stage,
-      actionStartedStage: ["review-evidence", "task-controls", "investigation-review", "program-review", "preferences"].includes(guidedSetup.stage) ? guidedSetup.stage : guidedSetup.actionStartedStage,
+      actionStartedStage: ["review-evidence", "task-controls", "investigation-review", "program-review", "workflows", "preferences"].includes(guidedSetup.stage) ? guidedSetup.stage : guidedSetup.actionStartedStage,
       projectName: guidedSetup.projectName ?? (guidedSetup.stage === "project" ? createGuidedProjectName() : undefined),
     });
     if (guidedSetup.stage === "project") changeView("projects");
@@ -1431,6 +1432,7 @@ export function LiveResearchApp({
     else if (guidedSetup.stage === "investigation-review") changeView("investigations");
     else if (guidedSetup.stage === "program" || guidedSetup.stage === "program-review") changeView("programs");
     else if (guidedSetup.stage === "question" || guidedSetup.stage === "answer") changeView("reports");
+    else if (guidedSetup.stage === "workflows") changeView(api.resultActions ? "result-actions" : "settings");
     else if (guidedSetup.stage === "preferences") changeView("settings");
     else if (guidedSetup.stage === "complete") changeView("overview");
   };
@@ -1496,6 +1498,13 @@ export function LiveResearchApp({
       }
     } else if (guidedSetup.stage === "question") {
       changeView("reports");
+    } else if (guidedSetup.stage === "workflows") {
+      if (!api.resultActions || guidedSetup.actionStartedStage === "workflows") {
+        advanceGuidedSetup("preferences");
+      } else {
+        changeView("result-actions");
+        saveGuidedSetup({ ...guidedSetup, actionStartedStage: "workflows" });
+      }
     } else if (guidedSetup.stage === "preferences") {
       if (guidedSetup.actionStartedStage === "preferences") {
         saveGuidedSetup({ ...guidedSetup, active: true, stage: "complete", completed: true, acknowledgedStage: undefined, actionStartedStage: undefined });
