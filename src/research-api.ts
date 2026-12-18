@@ -1,3 +1,4 @@
+import { createFeedbackClient } from "./feedback-client";
 import { createResultActionsClient } from "./result-actions-client";
 import type { JsonObject, JsonValue, ShellRuntimeV1 } from "@dotcomrow/shell-contract";
 
@@ -411,7 +412,8 @@ export class ResearchApiError extends Error {
 }
 
 type ShellResearchApi = ReturnType<typeof createResearchApiClient>;
-export type ResearchApiClient = Omit<ShellResearchApi, "watchSignalAnswer" | "resultActions"> & Pick<Partial<ShellResearchApi>, "watchSignalAnswer" | "resultActions">;
+type OptionalResearchFeatures = "watchSignalAnswer" | "resultActions" | "submitFeedback";
+export type ResearchApiClient = Omit<ShellResearchApi, OptionalResearchFeatures> & Partial<Pick<ShellResearchApi, OptionalResearchFeatures>>;
 
 const actionPrefix = "gravitee_research_api_";
 
@@ -506,6 +508,7 @@ export function createResearchApiClient(runtime: ShellRuntimeV1) {
   };
 
   return {
+    submitFeedback: useSignalKafka ? createFeedbackClient(runtime, releaseChannel) : undefined,
     resultActions: useSignalKafka ? createResultActionsClient(runtime) : undefined,
     getStorageEntitlement: async () =>
       (await request<{ entitlement: StorageEntitlement }>("getStorageEntitlement")).entitlement,

@@ -1,3 +1,4 @@
+import { SignalFeedback } from "./signal-feedback";
 import { ResultActions } from "./result-actions";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import type { FormEvent, ReactNode } from "react";
@@ -359,6 +360,7 @@ const navigation: Array<[ResearchView, string, IconName]> = [
   ["reports", "Research answers", "report"],
   ["preferences", "Rules & tuning", "more"],
   ["result-actions", "Result actions", "spark"],
+  ["feedback", "Send feedback", "report"],
 ];
 
 const viewLabels: Record<ResearchView, string> = {
@@ -374,6 +376,7 @@ const viewLabels: Record<ResearchView, string> = {
   storage: "Storage",
   settings: "Preferences",
   "result-actions": "Result actions",
+  feedback: "Send feedback",
 };
 
 function toKey(value: string): string {
@@ -1582,7 +1585,7 @@ export function LiveResearchApp({
           <button className="icon-button mobile-only" onClick={() => setSidebarOpen(false)} aria-label="Close menu"><Icon name="close"/></button>
         </div>
         <nav className="nav-stack" aria-label="Primary navigation">
-          {navigation.filter(([key]) => key !== "result-actions" || Boolean(api.resultActions)).map(([key, label, icon]) => <button className={`nav-item guided-nav-${key} ${view === key ? "active" : ""}`} onClick={() => changeView(key)} key={key}><Icon name={icon}/><span>{label}</span>{key === "sources" && numeric(selectedProject?.task_count) > 0 ? <b>{formatCount(selectedProject?.task_count)}</b> : key === "signals" && numeric(selectedProject?.artifact_count) > 0 ? <i>{formatCount(selectedProject?.artifact_count)}</i> : null}</button>)}
+          {navigation.filter(([key]) => (key !== "result-actions" || api.resultActions) && (key !== "feedback" || api.submitFeedback)).map(([key, label, icon]) => <button className={`nav-item guided-nav-${key} ${view === key ? "active" : ""}`} onClick={() => changeView(key)} key={key}><Icon name={icon}/><span>{label}</span>{key === "sources" && numeric(selectedProject?.task_count) > 0 ? <b>{formatCount(selectedProject?.task_count)}</b> : key === "signals" && numeric(selectedProject?.artifact_count) > 0 ? <i>{formatCount(selectedProject?.artifact_count)}</i> : null}</button>)}
           {researchPreferences.guidedSetupEnabled ? <button className="nav-item guide-nav-item" onClick={openWalkthrough}><Icon name="report"/><span>Research help</span>{guidedSetup.completed || walkthroughProgress.completed ? <Icon name="check"/> : <i>{guidedSetup.stage === "workspace" ? "Guide" : "Resume"}</i>}</button> : null}
         </nav>
         <div className="sidebar-actions">
@@ -1606,11 +1609,11 @@ export function LiveResearchApp({
 
       <main className="main-area">
         <header className="topbar"><button className="icon-button mobile-only" onClick={() => setSidebarOpen(true)} aria-label="Open menu" aria-expanded={sidebarOpen} aria-controls="research-navigation"><Icon name="menu"/></button><div className="breadcrumbs"><span>Research</span><i>/</i><strong>{viewLabels[view]}</strong></div><button className={`mobile-storage-chip mobile-only ${currentStorageTone}`} onClick={() => changeView("storage")} aria-label="Open storage management"><Icon name="storage"/><span>{Math.round(currentStoragePercent)}%</span></button><div className="topbar-actions"><span className={`connection-state ${error ? "error" : ""}`}><i/>{error ? "Needs attention" : "Backend connected"}</span><button className="button subtle" disabled={loading} onClick={() => void refresh()}><Icon name="pulse"/>{loading ? "Loading" : "Refresh"}</button></div><div className="shell-control-reserve" aria-hidden="true"/></header>
-        <div className="context-bar" aria-label="Research context"><label><span>Workspace</span><select value={workspaceId} onChange={(event) => void loadWorkspace(event.target.value)}>{workspaces.map((workspace) => <option value={workspace.id} key={workspace.id}>{workspaceOptionLabel(workspace, workspaces)}</option>)}</select></label><label><span>Project</span>{projects.length > 0 ? <select value={projectId} onChange={(event) => void chooseProject(event.target.value)}>{projects.map((project) => <option value={project.id} key={project.id}>{project.name}</option>)}</select> : <button className="text-link" onClick={openProjectCreation}>Create a project</button>}</label></div>
+        {view !== "feedback" && <div className="context-bar" aria-label="Research context"><label><span>Workspace</span><select value={workspaceId} onChange={(event) => void loadWorkspace(event.target.value)}>{workspaces.map((workspace) => <option value={workspace.id} key={workspace.id}>{workspaceOptionLabel(workspace, workspaces)}</option>)}</select></label><label><span>Project</span>{projects.length > 0 ? <select value={projectId} onChange={(event) => void chooseProject(event.target.value)}>{projects.map((project) => <option value={project.id} key={project.id}>{project.name}</option>)}</select> : <button className="text-link" onClick={openProjectCreation}>Create a project</button>}</label></div>}
         <section className="page-content" aria-busy={loading}>
           {error && <div className="error-banner"><strong>Research request failed</strong><span>{error}</span><button onClick={() => setError("")} aria-label="Dismiss error"><Icon name="close"/></button></div>}
           {loading && <ResearchLoading initial={!selectedProject}/>}
-          {!selectedProject && !loading && !["settings", "projects", "storage"].includes(view) ? <EmptyProject onCreate={openProjectCreation}/> : null}
+          {!selectedProject && !loading && !["settings", "projects", "storage", "feedback"].includes(view) ? <EmptyProject onCreate={openProjectCreation}/> : null}
           {selectedProject && view === "overview" ? <Overview project={selectedProject} live={live} onNewTask={() => setTaskDialog(true)} onViewTasks={() => changeView("sources")}/> : null}
           {view === "projects" ? <Projects projects={projects} selectedId={projectId} canDelete={canManageProjects} busy={busy} onSelect={(id) => void chooseProject(id)} onCreate={openProjectCreation} onDelete={(project) => void openProjectDeletion(project)}/> : null}
           {selectedProject && view === "sources" ? <Tasks tasks={live.tasks} runs={live.runs} busy={busy} canDelete={canManageProjects} onCreate={() => setTaskDialog(true)} onRun={(task) => void runTask(task)} onToggle={(task) => void toggleTask(task)} onEdit={setTaskEditor} onDelete={setTaskDeletion}/> : null}
@@ -1623,6 +1626,7 @@ export function LiveResearchApp({
             api={api.resultActions} workspaceId={workspaceId} projectId={projectId} onOpenInvestigations={() => changeView("investigations")} /> : null}
           {selectedProject && view === "preferences" ? <PolicyRules rules={live.policyRules} canManage={canManageProjects} busy={busy} onCreate={() => setRuleEditor("new")} onReevaluate={() => void reevaluateEvidence()} onEdit={(rule) => setRuleEditor(rule)} onToggle={async (rule) => { beginOperation(`${rule.status === "active" ? "Disabling" : "Enabling"} ${rule.name}`); setError(""); try { await api.updateProjectPolicyRule(workspaceId, selectedProject.id, rule.id, { expectedVersion: rule.version, status: rule.status === "active" ? "disabled" : "active" }); await refreshProject(); notify(`${rule.name} ${rule.status === "active" ? "disabled" : "enabled"}`); } catch (caught) { setError(messageOf(caught)); } finally { endOperation(); } }} onDelete={async (rule) => { beginOperation(`Deleting ${rule.name}`); setError(""); try { await api.deleteProjectPolicyRule(workspaceId, selectedProject.id, rule.id, rule.version); await refreshProject(); notify(`${rule.name} deleted`); } catch (caught) { setError(messageOf(caught)); } finally { endOperation(); } }}/> : null}
           {view === "storage" ? <StorageView usage={storageUsage} rules={cleanupRules} previews={cleanupPreviews} projects={projects} canManage={canManageProjects} loading={loading} onRefresh={() => void loadViewData("storage", workspaceId, projectId)} onCreate={() => setCleanupRuleDialog(true)} onPreview={async (rule) => { beginOperation(`Calculating ${rule.name}`); setError(""); try { const preview = await api.previewStorageCleanupRule(workspaceId, rule.id); setCleanupPreviews((items) => ({ ...items, [rule.id]: preview })); } catch (caught) { setError(messageOf(caught)); } finally { endOperation(); } }}/> : null}
+          {view === "feedback" && api.submitFeedback ? <SignalFeedback submitFeedback={api.submitFeedback}/> : null}
           {view === "settings" ? <ResearchPreferencesView preferences={researchPreferences} onChange={updateResearchPreferences} onOpenGuide={openWalkthrough}/> : null}
           {selectedProject && ["sources", "signals", "opportunities", "reports"].includes(view) ? <PaginationControls pagination={pagination} loading={loading} onPage={changePage}/> : null}
         </section>
