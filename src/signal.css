@@ -972,3 +972,9 @@ textarea.form-control { height: 76px; padding-top: 10px; resize: vertical; }
 .signal-root .api-workflow-example pre,
 .signal-root .api-workflow-run pre { max-width: 100%; white-space: pre-wrap; overflow-wrap: anywhere; }
 .signal-root .api-workflow-run details { min-width: 0; flex-basis: 100%; }
+
+.signal-feedback { max-width: 36rem; }
+.signal-feedback form { display: grid; gap: 14px; }
+.signal-feedback .form-control { min-height: 44px; font-size: 1rem; }
+.signal-feedback textarea.form-control { min-height: 9rem; }
+.signal-feedback button { min-height: 44px; justify-self: start; }

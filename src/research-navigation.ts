@@ -15,6 +15,7 @@ const researchViews = new Set<ResearchView>([
   "storage",
   "settings",
   "result-actions",
+  "feedback",
 ]);
 
 export type ResearchNavigationStore = {
