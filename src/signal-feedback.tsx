@@ -1,9 +1,12 @@
 import { useEffect, useId, useRef, useState } from "react";
 import type { FormEvent } from "react";
+import type { NotificationService } from "@dotcomrow/shell-contract";
+import { FeedbackBrowserNotifications } from "./feedback-browser-notifications";
 import { FEEDBACK_KINDS } from "./feedback-client";
 import type { FeedbackInput, FeedbackKind } from "./feedback-client";
 
-export function SignalFeedback({ submitFeedback }: {
+export function SignalFeedback({ submitFeedback, notifications }: {
+  notifications?: NotificationService;
   submitFeedback: (input: FeedbackInput, signal: AbortSignal) => Promise<string>;
 }) {
   const fieldId = useId();
@@ -80,5 +83,6 @@ export function SignalFeedback({ submitFeedback }: {
     </form>
     {error ? <p className="error-banner" role="alert">{error}</p> : null}
     <div role="status">{reference ? <p>Feedback sent. Reference #{reference}.</p> : null}</div>
+    {reference && notifications ? <FeedbackBrowserNotifications notifications={notifications}/> : null}
   </section>;
 }

@@ -3,7 +3,7 @@ import { ResultActions } from "./result-actions";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import type { FormEvent, ReactNode } from "react";
 import { createPortal } from "react-dom";
-import type { JsonObject } from "@dotcomrow/shell-contract";
+import type { JsonObject, NotificationService } from "@dotcomrow/shell-contract";
 import type {
   Artifact,
   CollectionRun,
@@ -78,6 +78,7 @@ export type ResearchSelectionStore = {
 };
 
 type LiveResearchAppProps = {
+  notifications?: NotificationService;
   api: ResearchApiClient;
   selectionStore?: ResearchSelectionStore;
   navigationStore?: ResearchNavigationStore;
@@ -452,6 +453,7 @@ function Metric({ icon, tone, label, value, note }: { icon: IconName; tone?: str
 }
 
 export function LiveResearchApp({
+  notifications,
   api,
   selectionStore,
   navigationStore,
@@ -1626,7 +1628,7 @@ export function LiveResearchApp({
             api={api.resultActions} workspaceId={workspaceId} projectId={projectId} onOpenInvestigations={() => changeView("investigations")} /> : null}
           {selectedProject && view === "preferences" ? <PolicyRules rules={live.policyRules} canManage={canManageProjects} busy={busy} onCreate={() => setRuleEditor("new")} onReevaluate={() => void reevaluateEvidence()} onEdit={(rule) => setRuleEditor(rule)} onToggle={async (rule) => { beginOperation(`${rule.status === "active" ? "Disabling" : "Enabling"} ${rule.name}`); setError(""); try { await api.updateProjectPolicyRule(workspaceId, selectedProject.id, rule.id, { expectedVersion: rule.version, status: rule.status === "active" ? "disabled" : "active" }); await refreshProject(); notify(`${rule.name} ${rule.status === "active" ? "disabled" : "enabled"}`); } catch (caught) { setError(messageOf(caught)); } finally { endOperation(); } }} onDelete={async (rule) => { beginOperation(`Deleting ${rule.name}`); setError(""); try { await api.deleteProjectPolicyRule(workspaceId, selectedProject.id, rule.id, rule.version); await refreshProject(); notify(`${rule.name} deleted`); } catch (caught) { setError(messageOf(caught)); } finally { endOperation(); } }}/> : null}
           {view === "storage" ? <StorageView usage={storageUsage} rules={cleanupRules} previews={cleanupPreviews} projects={projects} canManage={canManageProjects} loading={loading} onRefresh={() => void loadViewData("storage", workspaceId, projectId)} onCreate={() => setCleanupRuleDialog(true)} onPreview={async (rule) => { beginOperation(`Calculating ${rule.name}`); setError(""); try { const preview = await api.previewStorageCleanupRule(workspaceId, rule.id); setCleanupPreviews((items) => ({ ...items, [rule.id]: preview })); } catch (caught) { setError(messageOf(caught)); } finally { endOperation(); } }}/> : null}
-          {view === "feedback" && api.submitFeedback ? <SignalFeedback submitFeedback={api.submitFeedback}/> : null}
+          {view === "feedback" && api.submitFeedback ? <SignalFeedback submitFeedback={api.submitFeedback} notifications={notifications}/> : null}
           {view === "settings" ? <ResearchPreferencesView preferences={researchPreferences} onChange={updateResearchPreferences} onOpenGuide={openWalkthrough}/> : null}
           {selectedProject && ["sources", "signals", "opportunities", "reports"].includes(view) ? <PaginationControls pagination={pagination} loading={loading} onPage={changePage}/> : null}
         </section>
