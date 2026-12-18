@@ -1,3 +1,4 @@
+import type { NotificationService } from "@dotcomrow/shell-contract";
 import { createRoot, type Root } from "react-dom/client";
 import { LiveResearchApp, type ResearchSelectionStore } from "./live-research-app";
 import type { ResearchNavigationStore } from "./research-navigation";
@@ -14,6 +15,7 @@ export type ResearchAppOptions = {
   api?: ResearchApiClient;
   selectionStore?: ResearchSelectionStore;
   navigationStore?: ResearchNavigationStore;
+  notifications?: NotificationService;
 };
 
 export type ResearchAppHandle = { unmount(): void };
@@ -67,6 +69,7 @@ export function mountResearchApp(element: HTMLElement, options: ResearchAppOptio
   root.render(
     options.api ? <LiveResearchApp
       api={options.api}
+      notifications={options.notifications}
       selectionStore={options.selectionStore}
       navigationStore={options.navigationStore}
       initialView={options.initialView}

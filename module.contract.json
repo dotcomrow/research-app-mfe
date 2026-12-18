@@ -24,6 +24,7 @@
     { "name": "auth", "level": "required", "reason": "Protects private research workspaces with shell-owned identity and authorization." },
     { "name": "navigation", "level": "required", "reason": "Sets the installed application title and participates in shell navigation." },
     { "name": "device", "level": "optional", "reason": "Adapts the responsive experience to the current PWA device and color scheme." },
+    { "name": "notifications", "level": "optional", "reason": "Registers a browser for Signal notifications with the user’s permission from the feedback confirmation." },
     { "name": "toasts", "level": "optional", "reason": "Presents transient research workflow feedback through the shell-owned toast host." },
     { "name": "network", "level": "optional", "reason": "Supports deliberate connected and degraded research states." },
     {

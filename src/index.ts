@@ -101,6 +101,7 @@ function optionsFor(runtime: ShellRuntimeV1, props: JsonObject): ResearchAppOpti
     workspaceName: stringProp(props, "workspaceName", "Research workspace"),
     api: hasCapability(runtime, "graphql") ? createResearchApiClient(runtime) : undefined,
     navigationStore,
+    notifications: hasCapability(runtime, "notifications") ? runtime.services.notifications : undefined,
     selectionStore: storageAvailable || preferenceStore ? {
       async readWorkspaceId() {
         if (!storageAvailable) return null;
