@@ -65,6 +65,9 @@ jobs:
             echo "module_version=sha-${short_sha}" >> "$GITHUB_OUTPUT"
           fi
 
+      - name: Check Trusted Types compatibility
+        uses: dotcomrow/.github/.github/actions/trusted-types@2b68b36cba7e250163321f76f4bc6f1e9c53b11c
+
       - name: Build
         env:
           MFE_BUILD_VERSION: ${{ steps.meta.outputs.source_map_version }}
@@ -181,6 +184,14 @@ jobs:
           name: mfe-research-intelligence-dist
           path: .
 
+      - name: Install dependencies for the fallback build
+        if: ${{ steps.download_artifact.outcome != 'success' }}
+        run: npm ci
+
+      - name: Check Trusted Types compatibility for the fallback build
+        if: ${{ steps.download_artifact.outcome != 'success' }}
+        uses: dotcomrow/.github/.github/actions/trusted-types@2b68b36cba7e250163321f76f4bc6f1e9c53b11c
+
       - name: Rebuild Artifact Locally (fallback)
         if: ${{ steps.download_artifact.outcome != 'success' }}
         env:
@@ -191,7 +202,6 @@ jobs:
         run: |
           set -euo pipefail
           echo "Artifact download failed on self-hosted runner; rebuilding package locally."
-          npm ci
           npm run build
           npm run openobserve:sourcemaps:stage
           npm run publish:registry
