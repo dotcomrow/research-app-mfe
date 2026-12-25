@@ -347,7 +347,7 @@ const navigation: Array<[ResearchView, string, IconName]> = [
   ["opportunities", "Findings", "spark"],
   ["reports", "Research answers", "report"],
   ["preferences", "Rules & tuning", "more"],
-  ["result-actions", "Result actions", "spark"],
+  ["result-actions", "Workflows", "spark"],
   ["feedback", "Send feedback", "report"],
 ];
 
@@ -363,7 +363,7 @@ const viewLabels: Record<ResearchView, string> = {
   preferences: "Rules & tuning",
   storage: "Storage",
   settings: "Preferences",
-  "result-actions": "Result actions",
+  "result-actions": "Workflows",
   feedback: "Send feedback",
 };
 
