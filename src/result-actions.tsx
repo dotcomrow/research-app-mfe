@@ -2,6 +2,7 @@ import React, { useEffect, useRef, useState } from "react";
 import type { JsonObject } from "@dotcomrow/shell-contract";
 import { ApiWorkflowEditor, type ApiWorkflow, type ApiWorkflowRun } from "./api-workflow-editor";
 import { FindingWorkflowEditor } from "./finding-workflow-editor";
+import { DatasetWorkflowEditor } from "./dataset-workflow-editor";
 import type { ResultActionApi, ResultActionCommand } from "./result-actions-client";
 import {
   definition, hydrate, initialDraft, newReviewCondition, ref, reviewFields, sourceOptions,
@@ -71,7 +72,7 @@ export function ResultActions({ api, workspaceId, projectId, onOpenInvestigation
   api: ResultActionApi; workspaceId: string; projectId: string; onOpenInvestigations?: () => void;
 }) {
   const [draft, setDraft] = useState(initialDraft);
-  const [selected, setSelected] = useState<"result" | "api" | "finding">("result");
+  const [selected, setSelected] = useState<"dataset" | "result" | "api" | "finding">("dataset");
   const [apiDetails, setApiDetails] = useState<JsonObject>({});
   const [samples, setSamples] = useState<Sample[]>([]);
   const [runs, setRuns] = useState<Run[]>([]);
@@ -178,12 +179,14 @@ export function ResultActions({ api, workspaceId, projectId, onOpenInvestigation
   const supportsApi = apiChannel === "preview" || apiChannel === "production";
 
   return <section className="panel result-actions-panel" aria-busy={Boolean(busy)}>
-    <div className="panel-head"><div><h1>Result actions</h1><p>Configure what starts a workflow and what it does.</p></div></div>
+    <div className="panel-head"><div><h1>Workflows</h1><p>Build a sequence of processing steps, or automate an action when a saved result, finding, or API request arrives.</p></div></div>
     {status && <p role="status">{status}</p>}
     {error && <p role="alert" className="error-banner">{error}</p>}
     {!ready ? <button type="button" className="button subtle" disabled={Boolean(busy)}
       onClick={() => void perform("load", async () => applyLoad(await request("load"), true))}>{busy ? "Loading…" : "Retry loading"}</button> : <>
-      {supportsApi && <div className="result-action-buttons" role="group" aria-label="Workflow trigger">
+      {supportsApi && <div className="result-action-buttons" role="group" aria-label="Workflow type">
+        <button type="button" className={`button ${selected === "dataset" ? "primary" : "subtle"}`}
+          aria-pressed={selected === "dataset"} onClick={() => setSelected("dataset")}>Workflow builder</button>
         <button type="button" className={`button ${selected === "result" ? "primary" : "subtle"}`}
           aria-pressed={selected === "result"} onClick={() => setSelected("result")}>Saved result</button>
         <button type="button" className={`button ${selected === "api" ? "primary" : "subtle"}`}
@@ -197,6 +200,7 @@ export function ResultActions({ api, workspaceId, projectId, onOpenInvestigation
           initialRuns={Array.isArray(apiDetails.apiRuns) ? apiDetails.apiRuns as unknown as ApiWorkflowRun[] : []}
           signal={controller.current.signal} onLoad={(reply) => setApiDetails((current) => ({ ...current, ...reply }))}/>
       </div>}
+      {supportsApi && selected === "dataset" && <DatasetWorkflowEditor api={api} workspaceId={workspaceId} projectId={projectId}/>}
       {supportsApi && selected === "finding" && <FindingWorkflowEditor api={api} workspaceId={workspaceId}
         projectId={projectId} onOpenInvestigations={onOpenInvestigations} />}
       <div hidden={selected !== "result" && supportsApi}>
@@ -281,3 +285,4 @@ export function ResultActions({ api, workspaceId, projectId, onOpenInvestigation
     </>}
   </section>;
 }
+

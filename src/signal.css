@@ -985,3 +985,32 @@ textarea.form-control { height: 76px; padding-top: 10px; resize: vertical; }
 .signal-feedback .form-control { min-height: 44px; font-size: 1rem; }
 .signal-feedback textarea.form-control { min-height: 9rem; }
 .signal-feedback button { min-height: 44px; justify-self: start; }
+
+/* Workflow graph: use the existing light/dark theme tokens, with no independent
+   canvas background. Every stage exposes its actual input and output. */
+.signal-root .dataset-workflow-editor { display:grid; gap:1rem; min-width:0; }
+.signal-root .dataset-workflow-intro h2,.signal-root .dataset-source-card h3 { margin:0 0 .25rem; }
+.signal-root .dataset-workflow-intro p,.signal-root .dataset-source-card p,.signal-root .dataset-workflow-note { color:var(--muted); margin:.35rem 0; line-height:1.5; }
+.signal-root .dataset-workflow-toolbar { display:grid;grid-template-columns:minmax(0,2fr) minmax(0,1fr) auto auto;align-items:end;gap:.65rem; }
+.signal-root .dataset-workflow-editor label { display:grid;gap:.3rem;min-width:0; }
+.signal-root .dataset-workflow-editor label>span { font-weight:600;color:var(--ink);font-size:.82rem; }
+.signal-root .dataset-workflow-editor .checkbox-row { display:flex;align-items:center;gap:.45rem; }
+.signal-root .dataset-source-card,.signal-root .dataset-stage-card { display:grid;gap:.8rem;border:1px solid var(--line);border-radius:14px;padding:1rem; }
+.signal-root .dataset-source-card { grid-template-columns:minmax(0,1fr) auto auto;align-items:center;background:var(--surface-muted); }
+.signal-root .dataset-source-card small,.signal-root .dataset-output-card small { color:var(--muted);font-size:.72rem;font-weight:700;letter-spacing:.07em; }
+.signal-root .dataset-count { display:grid;text-align:right;gap:.15rem; }
+.signal-root .dataset-count strong { font-size:1.5rem; }
+.signal-root .dataset-count span,.signal-root .dataset-output-card span { font-size:.8rem;color:var(--muted); }
+.signal-root .dataset-step { position:relative; padding-left:.65rem; }
+.signal-root .dataset-connector { display:flex; flex-wrap:wrap; align-items:center; gap:.6rem;margin:-.4rem 0 .5rem;padding-left:1rem;color:var(--muted);font-size:.82rem; }
+.signal-root .dataset-connector>span:first-child { color:var(--ink);font-size:1.4rem; }
+.signal-root .dataset-stage-heading { display:grid;grid-template-columns:2.4rem minmax(0,1fr) auto;gap:.7rem;align-items:center; }
+.signal-root .dataset-stage-index { display:grid;place-items:center;width:2.4rem;height:2.4rem;border-radius:50%;border:1px solid var(--line);background:var(--surface-muted);font-weight:700; }
+.signal-root .dataset-rule-row { display:grid;grid-template-columns:minmax(0,1.4fr) minmax(0,1fr) minmax(0,1fr) auto;gap:.6rem;align-items:end;margin:.45rem 0; }
+.signal-root .dataset-group-row { display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr) auto;gap:.6rem;align-items:end;margin:.45rem 0; }
+.signal-root .dataset-output-card { border-radius:10px;padding:.7rem;background:var(--surface-muted);display:flex;align-items:center;justify-content:space-between;gap:.7rem;flex-wrap:wrap; }
+.signal-root .dataset-output-card>div { display:grid;gap:.2rem; }
+.signal-root .dataset-output-actions,.signal-root .dataset-workflow-history { display:flex;flex-wrap:wrap;gap:.75rem;align-items:center; }
+.signal-root .dataset-sample { white-space:pre-wrap;overflow-wrap:anywhere;max-height:20rem;overflow:auto;border:1px solid var(--line);border-radius:8px;padding:.7rem;color:var(--ink); }
+.signal-root .dataset-workflow-editor fieldset { min-width:0; }
+@media(max-width:760px){.signal-root .dataset-workflow-toolbar,.signal-root .dataset-source-card,.signal-root .dataset-rule-row,.signal-root .dataset-group-row{grid-template-columns:1fr;} .signal-root .dataset-count{text-align:left;} .signal-root .dataset-step{padding-left:0;} .signal-root .dataset-stage-heading{grid-template-columns:2.4rem minmax(0,1fr);} .signal-root .dataset-stage-heading>button{grid-column:2;} .signal-root .dataset-output-card>button{width:100%;}}
