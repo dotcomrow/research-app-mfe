@@ -80,7 +80,8 @@ The repository follows the same two-workflow pattern as the internal application
 Repository or organization configuration required by the Publish workflow:
 
 - GitHub Packages read access for `@dotcomrow/shell-contract` using the workflow `GITHUB_TOKEN`.
-- Variables: `MODULE_REGISTRY_SERVICE_URL_PREVIEW`, `MODULE_REGISTRY_SERVICE_URL_PROD`, optionally `MODULE_REGISTRY_SERVICE_PUBLISH_PATH`, `OPENOBSERVE_MFE_SOURCEMAP_ENVS`, `OPENOBSERVE_MFE_SOURCEMAPS_ENABLED`, `OPENOBSERVE_MFE_SOURCEMAPS_REQUIRED`, `OPENOBSERVE_SOURCEMAP_ORG`, and `PLATFORM_DEPLOY_EXECUTOR_URL`.
+- Registry origin is fixed to `https://cloudflare-mfe-module-registry-service.suncoast.systems` for both release channels. The separate preview deployment is reserved for testing the registry UI only.
+- Optional variables: `MODULE_REGISTRY_SERVICE_PUBLISH_PATH`, `OPENOBSERVE_MFE_SOURCEMAP_ENVS`, `OPENOBSERVE_MFE_SOURCEMAPS_ENABLED`, `OPENOBSERVE_MFE_SOURCEMAPS_REQUIRED`, `OPENOBSERVE_SOURCEMAP_ORG`, and `PLATFORM_DEPLOY_EXECUTOR_URL`.
 - Secrets: `MODULE_REGISTRY_SERVICE_GOOGLE_SERVICE_ACCOUNT_EMAIL`, `MODULE_REGISTRY_SERVICE_GOOGLE_SERVICE_ACCOUNT_PRIVATE_KEY`, `MODULE_REGISTRY_SERVICE_GOOGLE_TOKEN_AUDIENCE`, and `PLATFORM_DEPLOY_EXECUTOR_TOKEN`.
 - A self-hosted runner with Node.js 20+ and network access to the module registry and platform deploy executor.
 

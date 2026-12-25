@@ -42,9 +42,14 @@ function normalizeChannel(value) {
 }
 
 function resolveRegistryServiceBaseUrl() {
-  const legacy = asString(process.env.MODULE_REGISTRY_SERVICE_URL);
-  const preview = asString(process.env.MODULE_REGISTRY_SERVICE_URL_PREVIEW);
-  return preview || legacy;
+  const productionOrigin = "https://cloudflare-mfe-module-registry-service.suncoast.systems";
+  for (const name of ["MODULE_REGISTRY_SERVICE_URL", "MODULE_REGISTRY_SERVICE_URL_PREVIEW", "MODULE_REGISTRY_SERVICE_URL_PROD"]) {
+    const configured = asString(process.env[name]).replace(/\/+$/g, "");
+    if (configured && configured !== productionOrigin) {
+      throw new Error(`${name} must use the production MFE registry origin`);
+    }
+  }
+  return productionOrigin;
 }
 
 function sha256Hex(bytes) {
@@ -155,6 +160,7 @@ async function postWithRetry(url, body, headers, retries = 4) {
     attempt += 1;
     const response = await fetch(url, {
       method: "POST",
+      redirect: "error",
       headers,
       body,
     });
@@ -197,10 +203,7 @@ async function withGhaOutput(outputs) {
 
 async function main() {
   const channel = normalizeChannel(process.env.MODULE_CHANNEL);
-  const registryServiceBaseUrl = ensureRequired(
-    resolveRegistryServiceBaseUrl(),
-    "MODULE_REGISTRY_SERVICE_URL_PREVIEW (or MODULE_REGISTRY_SERVICE_URL)",
-  );
+  const registryServiceBaseUrl = resolveRegistryServiceBaseUrl();
   const publishPath = normalizePath(
     process.env.MODULE_REGISTRY_SERVICE_PUBLISH_PATH,
     "/v1/modules/publish",
