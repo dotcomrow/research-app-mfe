@@ -318,13 +318,14 @@ const steps: WalkthroughStep[] = [
   },
   {
     eyebrow: "Step 13 · Automate",
-    title: "Connect Signal workflows to results and APIs",
+    title: "Build a workflow that processes its own results",
     summary: "Choose what starts the workflow and map the data that each step passes forward.",
     icon: "spark",
     view: "result-actions",
-    actionLabel: "Open Result actions",
+    actionLabel: "Open Workflows",
     body: <>
-      <p>Open a project and choose <strong>Result actions</strong>. Use the <strong>Saved result</strong> tab to match new research results and send a browser notification through your saved device preference. You can preview the message with an existing result.</p>
+      <p>Open a project and choose <strong>Workflows</strong>. In the <strong>Workflow builder</strong>, each step receives a dataset, applies its own rules, and produces a new dataset. Choose <strong>Continue with this output</strong> to send the results into another step, or connect multiple steps to the same output to branch.</p>
+      <p>Preview the workflow to inspect each step’s record counts and sample results. Save it as manual or schedule daily or weekly evaluation. Destination selections in the builder are previews only; the <strong>Saved result</strong> tab still supports live browser notifications through your saved device preference.</p>
       <p>Use <strong>API request</strong> when another system should start the workflow through Signal’s authenticated GraphQL service.</p>
       <ol>
         <li><strong>Triggered by API</strong><span>Declare the input field the caller will send, such as <code>query</code>.</span></li>
