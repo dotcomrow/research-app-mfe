@@ -61,6 +61,15 @@ The first live workflow supports:
   link-following depth and page limits, progress totals, and pause/resume/stop
   controls.
 
+## Reviewing paid software problems
+
+1. In **Collection tasks**, create or edit a task that collects one review per result. Open **OpenWebUI AI extraction**, enable it, and select **Review analysis**. For Apple App Store reviews, search by app name or enter the numeric App Store ID to select one app.
+2. Run the task and wait for processing. Changing the preset affects newly processed results. To analyze unchanged reviews that have already been collected, collect them in a new project.
+3. In **Research answers**, choose **Try a paid opportunities question**. Edit the question if needed, then select **Ask evidence**. Check the cited reviews for what people actually paid for.
+4. In **Result actions**, use **Add review filter** to match a saved result. For example, set **Payment evidence** to **yes** and **Stance** to **problem**. Preview the filters and message against a processed review before enabling notifications.
+
+The standalone preview retains task settings in memory. Live extraction and result actions require the connected services.
+
 ## CI and module publication
 
 The repository follows the same two-workflow pattern as the internal application MFE:

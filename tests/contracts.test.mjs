@@ -273,7 +273,7 @@ test("tasks support XML, text, authenticated websites, video transcripts, and Op
   assert.match(liveAppSource, /Send each collected result to OpenWebUI/);
   assert.match(liveAppSource, /Downstream processing uses this result/);
   assert.match(liveAppSource, /investigations started from this evidence use the processed result/);
-  assert.match(liveAppSource, /output_format/);
+  assert.match(await readFile("src/task-extraction.ts", "utf8"), /output_format/);
   assert.match(liveAppSource, /research-source/);
   assert.match(styles, /\.modal-layer:has\(\.task-dialog\) \{ place-items: start center; \}/);
   assert.match(styles, /\.task-dialog\.research-dialog\.modal-open \{[^}]*max-height: none;[^}]*overflow: visible/);

@@ -948,6 +948,13 @@ textarea.form-control { height: 76px; padding-top: 10px; resize: vertical; }
 .signal-root .result-actions-panel legend { font-weight: 600; padding-inline: .35rem; }
 .signal-root .result-actions-panel input:not([type="checkbox"]),
 .signal-root .result-actions-panel select { box-sizing: border-box; width: 100%; min-height: 2.75rem; }
+.signal-root .result-review-filter {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(10rem, 100%), 1fr));
+  align-items: end;
+  gap: .6rem;
+}
+.signal-root .result-review-filter .button { min-height: 2.75rem; }
 .signal-root .result-action-toggle { display: flex; align-items: center; gap: .6rem; min-height: 2.75rem; }
 .signal-root .result-action-buttons { display: flex; flex-wrap: wrap; gap: .5rem; }
 .signal-root .result-action-buttons button { min-height: 2.75rem; white-space: normal; }
