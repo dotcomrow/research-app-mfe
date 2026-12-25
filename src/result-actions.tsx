@@ -179,12 +179,12 @@ export function ResultActions({ api, workspaceId, projectId, onOpenInvestigation
   const supportsApi = apiChannel === "preview" || apiChannel === "production";
 
   return <section className="panel result-actions-panel" aria-busy={Boolean(busy)}>
-    <div className="panel-head"><div><h1>Result actions</h1><p>Configure what starts a workflow and what it does.</p></div></div>
+    <div className="panel-head"><div><h1>Workflows</h1><p>Build a sequence of processing steps, or automate an action when a saved result, finding, or API request arrives.</p></div></div>
     {status && <p role="status">{status}</p>}
     {error && <p role="alert" className="error-banner">{error}</p>}
     {!ready ? <button type="button" className="button subtle" disabled={Boolean(busy)}
       onClick={() => void perform("load", async () => applyLoad(await request("load"), true))}>{busy ? "Loading…" : "Retry loading"}</button> : <>
-      {supportsApi && <div className="result-action-buttons" role="group" aria-label="Workflow trigger">
+      {supportsApi && <div className="result-action-buttons" role="group" aria-label="Workflow type">
         <button type="button" className={`button ${selected === "dataset" ? "primary" : "subtle"}`}
           aria-pressed={selected === "dataset"} onClick={() => setSelected("dataset")}>Workflow builder</button>
         <button type="button" className={`button ${selected === "result" ? "primary" : "subtle"}`}
