@@ -2065,7 +2065,7 @@ function ProgramDialog({ busy, guided = false, onClose, onSubmit }: {
   busy: boolean; guided?: boolean; onClose: () => void;
   onSubmit: (input: {
     programKey: string; name: string; description?: string; seedTerms: string[]; seedUrls: string[];
-    sources: string[]; scanInterval: string; followLinks: boolean; maxDepth: number;
+    sources: string[]; googlePlayCategories?: string[]; market?: {country:string; maxApps:number; reviewLimit:number; minDownloads?:number; minRatingCount?:number; maxRating?:number; reviewAnalysis:boolean}; scanInterval: string; followLinks: boolean; maxDepth: number;
     maxLinksPerPage: number; maxPagesPerCycle: number; startNow: boolean;
   }) => void;
 }) {
@@ -2073,16 +2073,68 @@ function ProgramDialog({ busy, guided = false, onClose, onSubmit }: {
   const [description, setDescription] = useState(guided ? GUIDED_PROGRAM.description : "");
   const [terms, setTerms] = useState(guided ? GUIDED_PROGRAM.terms : "");
   const [urls, setUrls] = useState("");
-  const [sources, setSources] = useState<string[]>(guided ? [...GUIDED_PROGRAM.sources] : ["apple-app-store", "hacker-news"]);
+  const [sources, setSources] = useState<string[]>(guided ? [...GUIDED_PROGRAM.sources] : ["apple-app-store", "google-play"]);
   const [scanInterval, setScanInterval] = useState(guided ? GUIDED_PROGRAM.scanInterval : "1d");
-  const [followLinks, setFollowLinks] = useState(guided ? GUIDED_PROGRAM.followLinks : true);
+  const [followLinks, setFollowLinks] = useState(guided ? GUIDED_PROGRAM.followLinks : false);
   const [maxDepth, setMaxDepth] = useState(guided ? GUIDED_PROGRAM.maxDepth : 2);
   const [maxPages, setMaxPages] = useState(guided ? GUIDED_PROGRAM.maxPages : 100);
-  const [startNow, setStartNow] = useState(guided ? GUIDED_PROGRAM.startNow : true);
+  const [startNow, setStartNow] = useState(guided ? GUIDED_PROGRAM.startNow : false);
+  const [categories,setCategories] = useState("BUSINESS");
+  const [country,setCountry] = useState("us");
+  const [minDownloads,setMinDownloads] = useState("1000000");
+  const [minRatingCount,setMinRatingCount] = useState("1000");
+  const [maxRating,setMaxRating] = useState("");
+  const [maxApps,setMaxApps] = useState(10);
+  const [reviewLimit,setReviewLimit] = useState(25);
   const toggleSource = (source: string) => setSources((items) => items.includes(source) ? items.filter((item) => item !== source) : [...items, source]);
   const parsedTerms = terms.split(/[\n,]/).map((value) => value.trim()).filter(Boolean);
   const parsedUrls = urls.split(/\r?\n/).map((value) => value.trim()).filter(Boolean);
-  return <div className="modal-layer" onMouseDown={(event) => event.target === event.currentTarget && onClose()}><section className="research-dialog modal-open program-dialog" role="dialog" aria-modal="true" aria-label="Create continuous research program"><div className="modal-head"><div><h2>Start continuous scanning</h2><p>The program keeps running until you pause or stop it. Begin narrowly; coverage expands through discovered links and investigations.</p></div><button className="icon-button" onClick={onClose} aria-label="Close"><Icon name="close"/></button></div><form className="form-body" onSubmit={(event) => { event.preventDefault(); if (!name.trim() || parsedTerms.length === 0 || sources.length === 0) return; onSubmit({ programKey: `${toKey(name)}-${Date.now().toString(36).slice(-5)}`, name: name.trim(), description: description.trim() || undefined, seedTerms: parsedTerms, seedUrls: parsedUrls, sources: parsedUrls.length > 0 && followLinks && !sources.includes("public-web") ? [...sources, "public-web"] : sources, scanInterval, followLinks, maxDepth, maxLinksPerPage: 40, maxPagesPerCycle: maxPages, startNow }); }}>{guided ? <GuidedFormHint>This saves a real, bounded draft. Its generated weekly task remains paused until you intentionally resume the program.</GuidedFormHint> : null}<div className="form-row"><label htmlFor="program-name">PROGRAM NAME</label><input id="program-name" className="form-control" value={name} onChange={(event) => setName(event.target.value)} placeholder="App opportunity discovery" required autoFocus/></div><div className="form-row"><label htmlFor="program-description">PURPOSE</label><textarea id="program-description" className="form-control" value={description} onChange={(event) => setDescription(event.target.value)} placeholder="Continuously find products with recurring user pain and weak alternatives."/></div><div className="form-row"><label htmlFor="program-terms">SEED TERMS — COMMA OR LINE SEPARATED</label><textarea id="program-terms" className="form-control" value={terms} onChange={(event) => setTerms(event.target.value)} placeholder="field service software, subscription tracker, creator workflow" required/></div><div className="form-row"><label htmlFor="program-urls">SEED WEBSITES — OPTIONAL, ONE PER LINE</label><textarea id="program-urls" className="form-control" value={urls} onChange={(event) => setUrls(event.target.value)} placeholder="https://example.com/category/apps"/></div><fieldset className="source-choices"><legend>SOURCES</legend>{[["apple-app-store","Apple App Store"],["hacker-news","Hacker News"],["public-web","Public web and link following"]].map(([key,label]) => <label className="checkbox-row" key={key}><input type="checkbox" checked={sources.includes(key!)} onChange={() => toggleSource(key!)}/><span>{label}</span></label>)}</fieldset><div className="form-split"><div className="form-row"><label htmlFor="program-interval">SCAN INTERVAL</label><select id="program-interval" className="form-control" value={scanInterval} onChange={(event) => setScanInterval(event.target.value)}><option value="2h">Every 2 hours</option><option value="6h">Every 6 hours</option><option value="12h">Every 12 hours</option><option value="1d">Daily</option><option value="7d">Weekly</option></select></div><div className="form-row"><label htmlFor="program-depth">LINK DEPTH</label><select id="program-depth" className="form-control" value={maxDepth} onChange={(event) => setMaxDepth(Number(event.target.value))}><option value={0}>Do not follow links</option><option value={1}>One level</option><option value={2}>Two levels</option><option value={3}>Three levels</option></select></div></div><div className="form-row"><label htmlFor="program-pages">MAXIMUM PAGES PER CYCLE</label><input id="program-pages" type="number" min={1} max={1000} className="form-control" value={maxPages} onChange={(event) => setMaxPages(Number(event.target.value))}/></div><label className="checkbox-row"><input type="checkbox" checked={followLinks} onChange={(event) => setFollowLinks(event.target.checked)}/><span>Discover and revisit public links within the configured depth</span></label><label className="checkbox-row"><input type="checkbox" checked={startNow} onChange={(event) => setStartNow(event.target.checked)}/><span>Start scanning immediately after creation</span></label><div className="form-actions"><button type="button" className="button subtle" onClick={onClose}>Cancel</button><button className="button primary" disabled={busy || parsedTerms.length === 0 || sources.length === 0}><Icon name="pulse"/>{busy ? "Saving…" : startNow ? "Start continuous program" : "Save draft program"}</button></div></form></section></div>;
+  const parsedCategories = [...new Set(categories.split(/[\n,]/).map(s=>s.trim().toUpperCase()).filter(Boolean))];
+  const hasApple = sources.includes("apple-app-store");
+  const hasPlay = sources.includes("google-play");
+  const hasMarket = !guided && (hasApple || hasPlay);
+  const needsTerms = hasApple || sources.includes("hacker-news");
+  const valid = Boolean(name.trim()) && sources.length > 0 && (!needsTerms || parsedTerms.length > 0)
+     && (!hasPlay || parsedCategories.length > 0 && parsedCategories.every(s=>/^[A-Z][A-Z0-9_]{1,49}$/.test(s)))
+     && (!sources.includes("public-web") || parsedUrls.length > 0);
+  return <div className="modal-layer" onMouseDown={event=>event.target===event.currentTarget&&onClose()}>
+    <section className="research-dialog modal-open program-dialog" role="dialog" aria-modal="true" aria-label="Create continuous research program">
+      <div className="modal-head"><div><h2>Configure a continuous scan</h2><p>Choose the data to collect, how often to scan, and which records to analyze.</p></div><button className="icon-button" onClick={onClose} aria-label="Close"><Icon name="close"/></button></div>
+      <form className="form-body" onSubmit={event=>{
+        event.preventDefault(); if(!valid)return;
+        const market = hasMarket ? {country:country.toLowerCase(),maxApps,reviewLimit,reviewAnalysis:true,
+          ...(minDownloads!==""&&hasPlay?{minDownloads:Number(minDownloads)}:{}),
+          ...(minRatingCount!==""?{minRatingCount:Number(minRatingCount)}:{}),
+          ...(maxRating!==""?{maxRating:Number(maxRating)}:{})}:undefined;
+        onSubmit({programKey:`${toKey(name)}-${Date.now().toString(36).slice(-5)}`,name:name.trim(),description:description.trim()||undefined,
+          seedTerms:parsedTerms,seedUrls:parsedUrls,sources,googlePlayCategories:hasPlay?parsedCategories:undefined,market,scanInterval,followLinks,maxDepth,maxLinksPerPage:40,maxPagesPerCycle:maxPages,startNow});
+      }}>
+        {guided?<GuidedFormHint>This saves a real, bounded draft. Its generated weekly task remains paused until you intentionally resume the program.</GuidedFormHint>:null}
+        <div className="form-row"><label htmlFor="program-name">PROGRAM NAME</label><input id="program-name" className="form-control" value={name} onChange={e=>setName(e.target.value)} placeholder="App opportunity discovery" required autoFocus/></div>
+        <div className="form-row"><label htmlFor="program-description">PURPOSE</label><textarea id="program-description" className="form-control" value={description} onChange={e=>setDescription(e.target.value)} placeholder="Find recurring complaints and unmet needs."/></div>
+        <fieldset className="source-choices"><legend>1. COLLECT FROM</legend>{[["apple-app-store","Apple App Store"],["google-play","Google Play"],["hacker-news","Hacker News"],["public-web","Public websites"]].map(([key,label])=><label className="checkbox-row" key={key}><input type="checkbox" checked={sources.includes(key!)} onChange={()=>toggleSource(key!)}/><span>{label}</span></label>)}</fieldset>
+        {needsTerms&&<div className="form-row"><label htmlFor="program-terms">SEARCH TERMS — COMMA OR LINE SEPARATED</label><textarea id="program-terms" className="form-control" value={terms} onChange={e=>setTerms(e.target.value)} placeholder="scheduling, subscription tracker, creator workflow" required/></div>}
+        {hasPlay&&<div className="form-row"><label htmlFor="program-categories">GOOGLE PLAY CATEGORIES</label><textarea id="program-categories" className="form-control" value={categories} onChange={e=>setCategories(e.target.value)} placeholder="BUSINESS, PRODUCTIVITY, FINANCE" required/><small>Public category codes, separated by commas or lines.</small></div>}
+        {sources.includes("public-web")&&<div className="form-row"><label htmlFor="program-urls">SEED WEBSITES — ONE PER LINE</label><textarea id="program-urls" className="form-control" value={urls} onChange={e=>setUrls(e.target.value)} placeholder="https://example.com/category/apps" required/></div>}
+        {hasMarket&&<fieldset className="source-choices"><legend>2. MARKETPLACE FILTERS</legend>
+          <div className="form-row"><label htmlFor="program-country">STOREFRONT COUNTRY</label><input id="program-country" className="form-control" pattern="[A-Za-z]{2}" maxLength={2} value={country} onChange={e=>setCountry(e.target.value)} required/></div>
+          {hasPlay&&<div className="form-row"><label htmlFor="program-downloads">GOOGLE PLAY MINIMUM DOWNLOAD BAND</label><input id="program-downloads" className="form-control" type="number" min={0} max={Number.MAX_SAFE_INTEGER} step={1} value={minDownloads} onChange={e=>setMinDownloads(e.target.value)} /><small>Public lower bound, not exact installs.</small></div>}
+          <div className="form-row"><label htmlFor="program-ratings">MINIMUM RATING COUNT</label><input id="program-ratings" className="form-control" type="number" min={0} max={Number.MAX_SAFE_INTEGER} step={1} value={minRatingCount} onChange={e=>setMinRatingCount(e.target.value)} /><small>Apple has no public download count; rating count is its separate audience-size proxy.</small></div>
+          <div className="form-row"><label htmlFor="program-rating-max">MAXIMUM AVERAGE RATING (OPTIONAL)</label><input id="program-rating-max" className="form-control" type="number" min={1} max={5} step={0.1} value={maxRating} onChange={e=>setMaxRating(e.target.value)} placeholder="All ratings"/><small>Leave blank to discover recurring complaints even in highly rated apps.</small></div>
+          <div className="form-split"><div className="form-row"><label htmlFor="program-app-limit">MAX APPS PER SEARCH</label><input id="program-app-limit" className="form-control" type="number" min={1} max={25} value={maxApps} onChange={e=>setMaxApps(Number(e.target.value))} required/></div><div className="form-row"><label htmlFor="program-review-limit">MAX REVIEWS PER SEARCH</label><input id="program-review-limit" className="form-control" type="number" min={1} max={100} value={reviewLimit} onChange={e=>setReviewLimit(Number(e.target.value))} required/></div></div>
+          <small>Individual reviews are analyzed with OpenWebUI; public listing and review availability varies by store.</small>
+        </fieldset>}
+        <fieldset className="source-choices"><legend>{hasMarket?"3. SCHEDULE & LIMITS":"2. SCHEDULE & LIMITS"}</legend>
+          <div className="form-row"><label htmlFor="program-interval">SCAN INTERVAL</label><select id="program-interval" className="form-control" value={scanInterval} onChange={e=>setScanInterval(e.target.value)}><option value="2h">Every 2 hours</option><option value="6h">Every 6 hours</option><option value="12h">Every 12 hours</option><option value="1d">Daily</option><option value="7d">Weekly</option></select></div>
+          <div className="form-row"><label htmlFor="program-depth">LINK DEPTH</label><select id="program-depth" className="form-control" value={maxDepth} onChange={e=>setMaxDepth(Number(e.target.value))}><option value={0}>Do not follow links</option><option value={1}>One level</option><option value={2}>Two levels</option><option value={3}>Three levels</option></select></div>
+          <div className="form-row"><label htmlFor="program-pages">MAXIMUM PAGES PER CYCLE</label><input id="program-pages" type="number" min={1} max={1000} className="form-control" value={maxPages} onChange={e=>setMaxPages(Number(e.target.value))}/></div>
+          <label className="checkbox-row"><input type="checkbox" checked={followLinks} onChange={e=>setFollowLinks(e.target.checked)}/><span>Discover and revisit public links within configured depth</span></label>
+          <label className="checkbox-row"><input type="checkbox" checked={startNow} onChange={e=>setStartNow(e.target.checked)}/><span>Start scanning immediately after creation</span></label>
+        </fieldset>
+        <div className="form-actions"><button type="button" className="button subtle" onClick={onClose}>Cancel</button><button className="button primary" disabled={busy||!valid}><Icon name="pulse"/>{busy?"Saving…":startNow?"Start continuous program":"Save draft program"}</button></div>
+      </form>
+    </section>
+  </div>;
 }
 
 function Investigations({ investigations, onCreate }: { investigations: Investigation[]; onCreate: () => void }) {
@@ -2483,3 +2535,4 @@ function TaskDeletionDialog({ task, busy, onClose, onConfirm }: { task: Research
   const confirmed = confirmation === task.name;
   return <div className="modal-layer" onMouseDown={(event) => event.target === event.currentTarget && !busy && onClose()}><section className="research-dialog modal-open delete-task-dialog" role="dialog" aria-modal="true" aria-label={`Delete ${task.name}`}><div className="modal-head"><div><h2>Permanently delete this task?</h2><p>The task, its schedule, cursors, and run history will be removed. Collected artifacts and their evidence remain available.</p></div><button className="icon-button" disabled={busy} onClick={onClose} aria-label="Close"><Icon name="close"/></button></div><form className="form-body" onSubmit={(event) => { event.preventDefault(); if (confirmed && !busy) onConfirm(confirmation); }}><div className="deletion-note"><strong>Collected research is retained.</strong><span>Deletion is blocked while a run is queued or active so in-flight collection cannot be orphaned.</span></div><div className="form-row"><label htmlFor="task-delete-confirmation">TYPE <strong>{task.name}</strong> TO CONFIRM</label><input id="task-delete-confirmation" className="form-control" value={confirmation} onChange={(event) => setConfirmation(event.target.value)} autoComplete="off" autoFocus/></div><div className="form-actions"><button type="button" className="button subtle" disabled={busy} onClick={onClose}>Cancel</button><button className="button danger" disabled={!confirmed || busy}>{busy ? "Deleting…" : "Delete task"}</button></div></form></section></div>;
 }
+
