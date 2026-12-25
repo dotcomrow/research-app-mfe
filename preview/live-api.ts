@@ -326,12 +326,12 @@ export function createPreviewResearchApi(): ResearchApiClient {
         schedule_timezone: String(input.scheduleTimezone), next_run_at: null, source_type_key: String(input.sourceTypeKey),
         source_name: String(input.name), source_status: "configured", query_text: input.queryText ? String(input.queryText) : null,
         credential_ref: input.credentialRef ? String(input.credentialRef) : null, connection_configuration: input.configuration ?? {},
-        query_definition: {}, latest_run_id: null, latest_run_status: null, latest_run_requested_at: null,
+        query_definition: input.queryDefinition ?? {}, latest_run_id: null, latest_run_status: null, latest_run_requested_at: null,
         latest_run_finished_at: null, latest_records_seen: null, latest_artifacts_created: null, latest_error_summary: null,
       }, ...tasks];
       return {
         connection: { id: crypto.randomUUID(), source_type_key: String(input.sourceTypeKey), connection_key: String(input.connectionKey), name: String(input.name), status: "configured" },
-        query: { id: crypto.randomUUID(), query_key: String(input.queryKey), name: String(input.name) },
+        query: { id: crypto.randomUUID(), query_key: String(input.queryKey), name: `${input.name} query` },
         collectionSpec: { id, spec_key: String(input.queryKey), name: String(input.name), status: "active", schedule_type: String(input.scheduleType) },
       };
     },
@@ -345,6 +345,7 @@ export function createPreviewResearchApi(): ResearchApiClient {
         schedule_expression: input.scheduleExpression === null ? null : input.scheduleExpression !== undefined ? String(input.scheduleExpression) : task.schedule_expression,
         credential_ref: input.credentialRef === null ? null : input.credentialRef !== undefined ? String(input.credentialRef) : task.credential_ref,
         connection_configuration: input.connectionConfiguration ?? task.connection_configuration,
+        query_definition: input.queryDefinition ?? task.query_definition,
       } : task);
       return { task: tasks.find((task) => task.task_id === taskId)! };
     },

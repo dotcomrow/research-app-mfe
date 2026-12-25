@@ -1,5 +1,13 @@
 import { SignalFeedback } from "./signal-feedback";
 import { ResultActions } from "./result-actions";
+import {
+  aiExtractionFromDefinition,
+  defaultAiExtractionForm,
+  isAppleReview,
+  parseJsonObject,
+  taskQueryDefinition,
+  type AiExtractionFormState,
+} from "./task-extraction";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import type { FormEvent, ReactNode } from "react";
 import { createPortal } from "react-dom";
@@ -212,12 +220,6 @@ const defaultPublicApiForm: PublicApiFormState = {
   pageSize: "50", maxPages: "1", delayMs: "0",
 };
 
-function parseJsonObject(value: string, label: string): JsonObject {
-  const parsed = JSON.parse(value || "{}");
-  if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) throw new Error(`${label} must be a JSON object.`);
-  return parsed as JsonObject;
-}
-
 function publicApiPayload(form: PublicApiFormState): { credentialRef: string | null; configuration: JsonObject; queryText: string; queryDefinition: JsonObject } {
   const endpoint = form.endpoint.trim();
   const url = new URL(endpoint);
@@ -304,21 +306,6 @@ function publicApiFormFromTask(task: ResearchTask): PublicApiFormState {
     cursorParameter: String(pagination.cursor_parameter ?? "cursor"), nextCursorPath: String(pagination.next_cursor_path ?? "next_cursor"),
     pageSize: String(pagination.page_size ?? 50), maxPages: String(pagination.max_pages ?? 1), delayMs: String(rateLimit.delay_ms ?? 0),
   };
-}
-
-type AiExtractionFormState = { enabled: boolean; prompt: string; outputFormat: "text" | "json"; jsonSchema: string };
-const defaultAiExtractionForm: AiExtractionFormState = { enabled: false, prompt: "", outputFormat: "text", jsonSchema: "" };
-
-function aiExtractionDefinition(form: AiExtractionFormState): JsonObject {
-  if (!form.enabled) return { enabled: false, prompt: "", output_format: form.outputFormat, json_schema: {} };
-  if (!form.prompt.trim()) throw new Error("OpenWebUI extraction requires a prompt describing the information to extract.");
-  return { enabled: true, prompt: form.prompt.trim(), output_format: form.outputFormat, json_schema: form.outputFormat === "json" && form.jsonSchema.trim() ? parseJsonObject(form.jsonSchema, "Extraction JSON schema") : {} };
-}
-
-function aiExtractionFromTask(task: ResearchTask): AiExtractionFormState {
-  const definition = task.query_definition && typeof task.query_definition === "object" && !Array.isArray(task.query_definition) ? task.query_definition as Record<string, unknown> : {};
-  const extraction = definition.ai_extraction && typeof definition.ai_extraction === "object" && !Array.isArray(definition.ai_extraction) ? definition.ai_extraction as Record<string, unknown> : {};
-  return { enabled: extraction.enabled === true, prompt: String(extraction.prompt ?? ""), outputFormat: extraction.output_format === "json" ? "json" : "text", jsonSchema: extraction.json_schema && typeof extraction.json_schema === "object" && Object.keys(extraction.json_schema as Record<string, unknown>).length > 0 ? JSON.stringify(extraction.json_schema, null, 2) : "" };
 }
 
 type AuthFormState = Pick<PublicApiFormState, "authType" | "credentialRef" | "apiKeyName" | "apiKeyLocation" | "basicUsername" | "oauthTokenUrl" | "oauthClientId" | "oauthScopes" | "oauthAudience">;
@@ -2196,11 +2183,24 @@ function NumberField({ id, label, value, onChange }: { id: string; label: string
   return <div className="form-row"><label htmlFor={id}>{label}</label><input id={id} type="number" min={0} className="form-control" value={value} onChange={(event) => onChange(Number(event.target.value))}/></div>;
 }
 
+const opportunityQuestion = "Which recurring software problems are people paying to solve? Rank the three best opportunities for a solo developer with little time for support. Include specific evidence for and against each idea.";
+
 function Answers({ questions, active, pending, loadingQuestion, busy, guidedQuestion, onAsk, onOpen }: { questions: QuestionSummary[]; active: QuestionResult | null; pending: PendingQuestion | null; loadingQuestion: { id: string; text: string } | null; busy: boolean; guidedQuestion?: string; onAsk: (question: string) => void; onOpen: (id: string) => void }) {
   const [question, setQuestion] = useState(guidedQuestion ?? "");
+  const questionInput = useRef<HTMLTextAreaElement>(null);
   useEffect(() => { if (guidedQuestion) setQuestion(guidedQuestion); }, [guidedQuestion]);
   const submit = (event: FormEvent) => { event.preventDefault(); const value = question.trim(); if (value) { onAsk(value); setQuestion(""); } };
-  return <><PageHead kicker="Evidence-grounded research" title="Ask the collected evidence a focused question." description="Question and answer history comes from your user-owned OpenWebUI chats. Evidence citations are saved with each research chat; insufficient evidence produces an explicit limitation."/><div className="answer-layout"><section className="panel"><form className="question-form" onSubmit={submit}><label htmlFor="research-question-live">QUESTION</label><textarea id="research-question-live" className="form-control" value={question} onChange={(event) => setQuestion(event.target.value)} placeholder="What complaints and requested features recur most often?" required/><div className="form-actions"><button className="button primary" disabled={Boolean(pending) || busy || question.trim().length < 3}><Icon name="spark"/>{pending ? "Researching…" : "Ask evidence"}</button></div></form><div className="panel-head"><div><h2>OpenWebUI history</h2><p>Open a saved answer to inspect its evidence citations.</p></div></div><div className="question-list">{questions.length === 0 ? <div className="empty-state"><strong>No saved research chats yet</strong>Ask after collecting at least one artifact.</div> : questions.map((item) => <button className={`question-row ${loadingQuestion?.id === item.id ? "loading" : ""}`} disabled={busy} aria-busy={loadingQuestion?.id === item.id} onClick={() => onOpen(item.id)} key={item.id}><span><strong>{item.question_text}</strong><small>{loadingQuestion?.id === item.id ? "Loading answer…" : `${formatTime(item.created_at)} · OpenWebUI`}</small></span>{loadingQuestion?.id === item.id ? <span className="question-row-spinner" aria-hidden="true"/> : <Status value={item.status}/>}</button>)}</div></section><section className="panel answer-panel" aria-busy={Boolean(loadingQuestion)}><div className="panel-head"><div><h2>Answer</h2><p>Loaded from your OpenWebUI research history.</p></div></div>{loadingQuestion ? <div className="answer-loading" role="status" aria-live="polite"><span className="answer-loading-spinner" aria-hidden="true"/><div><strong>Loading the saved answer</strong><p>{loadingQuestion.text}</p><small>The answer and its evidence citations will appear here as soon as they are ready.</small></div></div> : pending ? <div className="answer-loading" role="status" aria-live="polite"><span className="answer-loading-spinner" aria-hidden="true"/><div><strong>Researching your evidence</strong><p>{pending.questionText}</p><small>You can continue using the rest of the app while OpenWebUI prepares this answer.</small></div></div> : active?.answer ? <div className="answer-body"><p className="answer-text">{active.answer.answer_text}</p><div className="section-kicker">Citations</div>{active.citations.map((citation) => <div className="evidence-quote" key={`${citation.evidence_item_id}-${citation.ordinal}`}><p><strong>[{citation.ordinal}]</strong> {citation.excerpt || citation.claim_text || "Supporting evidence"}</p><span>{citation.artifact_title || "Source artifact"}{citation.canonical_url ? <> · <a href={citation.canonical_url} target="_blank" rel="noreferrer">Open source ↗</a></> : null}</span></div>)}</div> : <div className="empty-state"><strong>Select or ask a question</strong>The OpenWebUI answer and its citations will appear here.</div>}</section></div></>;
+  return <><PageHead kicker="Evidence-grounded research" title="Ask the collected evidence a focused question." description="Question and answer history comes from your user-owned OpenWebUI chats. Evidence citations are saved with each research chat; insufficient evidence produces an explicit limitation."/><div className="answer-layout"><section className="panel"><form className="question-form" onSubmit={submit}>
+    <label htmlFor="research-question-live">QUESTION</label>
+    <textarea id="research-question-live" ref={questionInput} className="form-control" value={question} onChange={(event) => setQuestion(event.target.value)} placeholder="What complaints and requested features recur most often?" required/>
+    <div className="form-actions">
+      {!guidedQuestion && !question.trim() && <button type="button" className="text-link" disabled={Boolean(pending) || busy} onClick={() => {
+        setQuestion(opportunityQuestion);
+        questionInput.current?.focus();
+      }}>Try a paid opportunities question</button>}
+      <button className="button primary" disabled={Boolean(pending) || busy || question.trim().length < 3}><Icon name="spark"/>{pending ? "Researching…" : "Ask evidence"}</button>
+    </div>
+  </form><div className="panel-head"><div><h2>OpenWebUI history</h2><p>Open a saved answer to inspect its evidence citations.</p></div></div><div className="question-list">{questions.length === 0 ? <div className="empty-state"><strong>No saved research chats yet</strong>Ask after collecting at least one artifact.</div> : questions.map((item) => <button className={`question-row ${loadingQuestion?.id === item.id ? "loading" : ""}`} disabled={busy} aria-busy={loadingQuestion?.id === item.id} onClick={() => onOpen(item.id)} key={item.id}><span><strong>{item.question_text}</strong><small>{loadingQuestion?.id === item.id ? "Loading answer…" : `${formatTime(item.created_at)} · OpenWebUI`}</small></span>{loadingQuestion?.id === item.id ? <span className="question-row-spinner" aria-hidden="true"/> : <Status value={item.status}/>}</button>)}</div></section><section className="panel answer-panel" aria-busy={Boolean(loadingQuestion)}><div className="panel-head"><div><h2>Answer</h2><p>Loaded from your OpenWebUI research history.</p></div></div>{loadingQuestion ? <div className="answer-loading" role="status" aria-live="polite"><span className="answer-loading-spinner" aria-hidden="true"/><div><strong>Loading the saved answer</strong><p>{loadingQuestion.text}</p><small>The answer and its evidence citations will appear here as soon as they are ready.</small></div></div> : pending ? <div className="answer-loading" role="status" aria-live="polite"><span className="answer-loading-spinner" aria-hidden="true"/><div><strong>Researching your evidence</strong><p>{pending.questionText}</p><small>You can continue using the rest of the app while OpenWebUI prepares this answer.</small></div></div> : active?.answer ? <div className="answer-body"><p className="answer-text">{active.answer.answer_text}</p><div className="section-kicker">Citations</div>{active.citations.map((citation) => <div className="evidence-quote" key={`${citation.evidence_item_id}-${citation.ordinal}`}><p><strong>[{citation.ordinal}]</strong> {citation.excerpt || citation.claim_text || "Supporting evidence"}</p><span>{citation.artifact_title || "Source artifact"}{citation.canonical_url ? <> · <a href={citation.canonical_url} target="_blank" rel="noreferrer">Open source ↗</a></> : null}</span></div>)}</div> : <div className="empty-state"><strong>Select or ask a question</strong>The OpenWebUI answer and its citations will appear here.</div>}</section></div></>;
 }
 
 function WorkspaceDialog({ busy, guided = false, onSubmit }: { busy: boolean; guided?: boolean; onSubmit: (name: string) => void }) {
@@ -2273,32 +2273,49 @@ function VideoFields({ value, onChange, idPrefix }: { value: VideoFormState; onC
   return <div className="api-source-editor"><section className="api-config-section"><div className="api-config-heading"><strong>Video and transcript</strong><span>Keep the original video URL linked to a transcript that becomes searchable evidence.</span></div><TextField id={`${idPrefix}-url`} label="VIDEO OR AUDIO URL" value={value.videoUrl} onChange={(videoUrl) => onChange({ ...value, videoUrl })}/><TextField id={`${idPrefix}-title`} label="TITLE — OPTIONAL" value={value.title} onChange={(title) => onChange({ ...value, title })}/><div className="form-split"><div className="form-row"><label htmlFor={`${idPrefix}-mode`}>TRANSCRIPT SOURCE</label><select id={`${idPrefix}-mode`} className="form-control" value={value.transcriptMode} onChange={(event) => onChange({ ...value, transcriptMode: event.target.value as VideoFormState["transcriptMode"] })}><option value="provided">Paste an existing transcript</option><option value="transcript-url">Fetch a transcript URL</option><option value="transcription-api">Send video URL to a transcription API</option><option value="openwebui">OpenWebUI speech-to-text</option></select></div><TextField id={`${idPrefix}-language`} label="LANGUAGE HINT — OPTIONAL" value={value.language} onChange={(language) => onChange({ ...value, language })}/></div>{value.transcriptMode === "provided" ? <div className="form-row"><label htmlFor={`${idPrefix}-transcript`}>TRANSCRIPT</label><textarea id={`${idPrefix}-transcript`} className="form-control task-input" value={value.transcript} onChange={(event) => onChange({ ...value, transcript: event.target.value })} required/></div> : value.transcriptMode === "transcript-url" ? <TextField id={`${idPrefix}-transcript-url`} label="TRANSCRIPT URL — TEXT, VTT, SRT, JSON, OR XML" value={value.transcriptUrl} onChange={(transcriptUrl) => onChange({ ...value, transcriptUrl })}/> : value.transcriptMode === "transcription-api" ? <><TextField id={`${idPrefix}-endpoint`} label="TRANSCRIPTION API ENDPOINT" value={value.transcriptEndpoint} onChange={(transcriptEndpoint) => onChange({ ...value, transcriptEndpoint })}/><JsonTextField id={`${idPrefix}-headers`} label="PUBLIC HEADERS — JSON" value={value.headers} onChange={(headers) => onChange({ ...value, headers })}/></> : <div className="guided-form-hint">OpenWebUI downloads and uploads the media with the signed-in user’s identity. Use a direct audio or video file URL; a YouTube page URL should use a URL-capable transcription API instead.</div>}{value.transcriptMode === "transcript-url" || value.transcriptMode === "transcription-api" ? <div className="form-split"><div className="form-row"><label htmlFor={`${idPrefix}-format`}>TRANSCRIPT RESPONSE</label><select id={`${idPrefix}-format`} className="form-control" value={value.transcriptResponseFormat} onChange={(event) => onChange({ ...value, transcriptResponseFormat: event.target.value as VideoFormState["transcriptResponseFormat"] })}><option value="auto">Detect automatically</option><option value="json">JSON</option><option value="xml">XML</option><option value="text">Plain text / VTT / SRT</option></select></div>{value.transcriptResponseFormat !== "text" ? <TextField id={`${idPrefix}-path`} label="TRANSCRIPT TEXT PATH" value={value.transcriptTextPath} onChange={(transcriptTextPath) => onChange({ ...value, transcriptTextPath })}/> : null}</div> : null}{value.transcriptMode === "transcription-api" ? <AuthenticationFields value={value.auth} onChange={(auth) => onChange({ ...value, auth })} idPrefix={`${idPrefix}-auth`}/> : null}</section></div>;
 }
 
-function AiExtractionFields({ value, onChange, idPrefix }: { value: AiExtractionFormState; onChange: (value: AiExtractionFormState) => void; idPrefix: string }) {
+function AiExtractionFields({ value, onChange, idPrefix, sourceType }: { sourceType: string; value: AiExtractionFormState; onChange: (value: AiExtractionFormState) => void; idPrefix: string }) {
   return <details className="api-config-section ai-extraction-section" open={value.enabled}>
-    <summary>OpenWebUI AI extraction <span>{value.enabled ? "Enabled" : "Optional"}</span></summary>
+    <summary>OpenWebUI AI extraction <span>{!value.enabled ? "Optional" : value.profile === "review-v1" ? "Review analysis" : "Enabled"}</span></summary>
     <label className="checkbox-row ai-extraction-toggle">
       <input type="checkbox" checked={value.enabled} onChange={(event) => onChange({ ...value, enabled: event.target.checked })}/>
       <span>Send each collected result to OpenWebUI for configurable extraction</span>
     </label>
     {value.enabled ? <>
       <div className="form-row">
-        <label htmlFor={`${idPrefix}-prompt`}>EXTRACTION PROMPT</label>
-        <textarea id={`${idPrefix}-prompt`} className="form-control task-input ai-prompt-input" value={value.prompt} onChange={(event) => onChange({ ...value, prompt: event.target.value })} placeholder="Extract the customer problem, requested capabilities, affected users, supporting quotes, and urgency." required/>
-        <small>Describe only the information that should continue through the research pipeline.</small>
-      </div>
-      <div className="form-row">
-        <label htmlFor={`${idPrefix}-format`}>OUTPUT FORMAT</label>
-        <select id={`${idPrefix}-format`} className="form-control" value={value.outputFormat} onChange={(event) => onChange({ ...value, outputFormat: event.target.value as AiExtractionFormState["outputFormat"] })}>
-          <option value="text">Extracted text</option>
-          <option value="json">Structured JSON</option>
+        <label htmlFor={`${idPrefix}-profile`}>EXTRACTION METHOD</label>
+        <select id={`${idPrefix}-profile`} className="form-control" value={value.profile} onChange={(event) => onChange({ ...value, profile: event.target.value as AiExtractionFormState["profile"] })}>
+          <option value="custom">Custom prompt</option>
+          <option value="review-v1">Review analysis</option>
         </select>
       </div>
-      {value.outputFormat === "json" ? <JsonTextField id={`${idPrefix}-schema`} label="OPTIONAL OUTPUT JSON SCHEMA" value={value.jsonSchema} onChange={(jsonSchema) => onChange({ ...value, jsonSchema })}/> : null}
+      {value.profile === "review-v1" ? <>
+        <p>Use one review per result. Signal looks for the problem, workaround, outcome, reasons, and an exact quote. It checks whether the reviewer reports paying and what they paid for.</p>
+        {isAppleReview(sourceType, value) && <div className="form-row">
+          <label htmlFor={`${idPrefix}-track-id`}>APP STORE ID — OPTIONAL</label>
+          <input id={`${idPrefix}-track-id`} className="form-control" inputMode="numeric" pattern="[0-9]{1,20}" title="Enter 1 to 20 digits" value={value.trackId} onChange={(event) => onChange({ ...value, trackId: event.target.value })}/>
+          <small>Collect reviews only. Enter the numeric ID from the app’s URL to select one app, or leave it blank to search by name.</small>
+        </div>}
+      </> : <>
+        <div className="form-row">
+          <label htmlFor={`${idPrefix}-prompt`}>EXTRACTION PROMPT</label>
+          <textarea id={`${idPrefix}-prompt`} className="form-control task-input ai-prompt-input" value={value.prompt} onChange={(event) => onChange({ ...value, prompt: event.target.value })} placeholder="Extract the customer problem, requested capabilities, affected users, supporting quotes, and urgency." required/>
+          <small>Describe only the information that should continue through the research pipeline.</small>
+        </div>
+        <div className="form-row">
+          <label htmlFor={`${idPrefix}-format`}>OUTPUT FORMAT</label>
+          <select id={`${idPrefix}-format`} className="form-control" value={value.outputFormat} onChange={(event) => onChange({ ...value, outputFormat: event.target.value as AiExtractionFormState["outputFormat"] })}>
+            <option value="text">Extracted text</option>
+            <option value="json">Structured JSON</option>
+          </select>
+        </div>
+        {value.outputFormat === "json" ? <JsonTextField id={`${idPrefix}-schema`} label="OPTIONAL OUTPUT JSON SCHEMA" value={value.jsonSchema} onChange={(jsonSchema) => onChange({ ...value, jsonSchema })}/> : null}
+      </>}
       <div className="ai-pipeline-note">
         <strong>Downstream processing uses this result</strong>
+        <span>Changes apply to newly processed results. Rerunning a task skips unchanged reviews. To analyze previous reviews, collect them in a new project.</span>
         <span>The raw source remains unchanged for provenance. Concepts, observations, summaries, findings, embeddings, and investigations started from this evidence use the processed result.</span>
       </div>
-    </> : <p>Enable this when the collected response should be filtered, summarized, or reshaped before the rest of the research pipeline analyzes it.</p>}
+    </> : <p>Enable review analysis or use a custom prompt to filter, summarize, or reshape each result before processing.</p>}
   </details>;
 }
 
@@ -2325,33 +2342,34 @@ function TaskDialog({ sourceTypes, busy, guided = false, onClose, onSubmit }: { 
   const [websiteForm, setWebsiteForm] = useState(defaultWebsiteForm);
   const [videoForm, setVideoForm] = useState(defaultVideoForm);
   const [aiForm, setAiForm] = useState(defaultAiExtractionForm);
+  const pinnedApp = isAppleReview(sourceTypeKey, aiForm) && Boolean(aiForm.trackId.trim());
   const [formError, setFormError] = useState("");
   const submit = (event: FormEvent) => {
     event.preventDefault(); setFormError("");
     try {
       if (!name.trim()) return;
-      const aiExtraction = aiExtractionDefinition(aiForm);
+      const query = (fields: JsonObject) => taskQueryDefinition(sourceTypeKey, aiForm, fields);
       if (sourceTypeKey === "public-api") {
         const api = publicApiPayload(apiForm);
-        onSubmit({ name: name.trim(), sourceTypeKey, value: apiForm.endpoint.trim(), scheduleType, scheduleExpression: scheduleExpression.trim(), runNow, ...api, queryDefinition: { ...api.queryDefinition, ai_extraction: aiExtraction } }); return;
+        onSubmit({ name: name.trim(), sourceTypeKey, value: apiForm.endpoint.trim(), scheduleType, scheduleExpression: scheduleExpression.trim(), runNow, ...api, queryDefinition: query(api.queryDefinition) }); return;
       }
       if (sourceTypeKey === "public-web") {
         const urls = websiteForm.urls.split(/\r?\n/).map((item) => item.trim()).filter(Boolean);
         if (urls.length === 0) throw new Error("Enter at least one website URL.");
         const authentication = authPayload(websiteForm.auth);
-        onSubmit({ name: name.trim(), sourceTypeKey, value: urls[0]!, scheduleType, scheduleExpression: scheduleExpression.trim(), runNow, credentialRef: authentication.credentialRef, configuration: { url: urls[0]!, headers: parseJsonObject(websiteForm.headers, "Website headers"), auth: authentication.auth }, queryText: urls[0]!, queryDefinition: { title: name.trim(), urls, ai_extraction: aiExtraction } }); return;
+        onSubmit({ name: name.trim(), sourceTypeKey, value: urls[0]!, scheduleType, scheduleExpression: scheduleExpression.trim(), runNow, credentialRef: authentication.credentialRef, configuration: { url: urls[0]!, headers: parseJsonObject(websiteForm.headers, "Website headers"), auth: authentication.auth }, queryText: urls[0]!, queryDefinition: query({ title: name.trim(), urls }) }); return;
       }
       if (sourceTypeKey === "public-video") {
         if (!videoForm.videoUrl.trim()) throw new Error("Enter a video or audio URL.");
         const authentication = videoForm.transcriptMode === "transcription-api" ? authPayload(videoForm.auth) : { credentialRef: null, auth: { type: "none" } as JsonObject };
-        onSubmit({ name: name.trim(), sourceTypeKey, value: videoForm.videoUrl.trim(), scheduleType, scheduleExpression: scheduleExpression.trim(), runNow, credentialRef: authentication.credentialRef, configuration: { video_url: videoForm.videoUrl.trim(), transcript_mode: videoForm.transcriptMode, transcript_endpoint: videoForm.transcriptEndpoint.trim(), headers: parseJsonObject(videoForm.headers, "Transcription headers"), auth: authentication.auth }, queryText: videoForm.videoUrl.trim(), queryDefinition: { title: videoForm.title.trim() || name.trim(), transcript: videoForm.transcript, transcript_url: videoForm.transcriptUrl.trim(), transcript_response_format: videoForm.transcriptResponseFormat, transcript_text_path: videoForm.transcriptTextPath.trim(), language: videoForm.language.trim(), ai_extraction: aiExtraction } }); return;
+        onSubmit({ name: name.trim(), sourceTypeKey, value: videoForm.videoUrl.trim(), scheduleType, scheduleExpression: scheduleExpression.trim(), runNow, credentialRef: authentication.credentialRef, configuration: { video_url: videoForm.videoUrl.trim(), transcript_mode: videoForm.transcriptMode, transcript_endpoint: videoForm.transcriptEndpoint.trim(), headers: parseJsonObject(videoForm.headers, "Transcription headers"), auth: authentication.auth }, queryText: videoForm.videoUrl.trim(), queryDefinition: query({ title: videoForm.title.trim() || name.trim(), transcript: videoForm.transcript, transcript_url: videoForm.transcriptUrl.trim(), transcript_response_format: videoForm.transcriptResponseFormat, transcript_text_path: videoForm.transcriptTextPath.trim(), language: videoForm.language.trim() }) }); return;
       }
-      if (!value.trim()) return;
-      onSubmit({ name: name.trim(), sourceTypeKey, value: value.trim(), scheduleType, scheduleExpression: scheduleExpression.trim(), runNow, credentialRef: null, configuration: {}, queryText: value.trim(), queryDefinition: { title: name.trim(), ...(sourceTypeKey === "manual-note" ? { content: value.trim() } : { query: value.trim() }), ai_extraction: aiExtraction } });
+      if (!value.trim() && !pinnedApp) return;
+      onSubmit({ name: name.trim(), sourceTypeKey, value: value.trim(), scheduleType, scheduleExpression: scheduleExpression.trim(), runNow, credentialRef: null, configuration: {}, queryText: value.trim(), queryDefinition: query({ title: name.trim(), ...(sourceTypeKey === "manual-note" ? { content: value.trim() } : { query: value.trim() }) }) });
     } catch (caught) { setFormError(messageOf(caught)); }
   };
   const specialized = sourceTypeKey === "public-api" || sourceTypeKey === "public-web" || sourceTypeKey === "public-video";
-  return <div className="modal-layer" onMouseDown={(event) => event.target === event.currentTarget && onClose()}><section className="research-dialog modal-open task-dialog" role="dialog" aria-modal="true" aria-label="Create collection task"><div className="modal-head"><div><h2>Create a collection task</h2><p>Configure text, websites, APIs, video transcripts, schedules, credentials, and optional AI extraction.</p></div><button className="icon-button" onClick={onClose} aria-label="Close"><Icon name="close"/></button></div><form className="form-body" onSubmit={submit}>{guided ? <GuidedFormHint>Use this known sample and keep Run immediately selected so the guide can verify the result.</GuidedFormHint> : null}<TextField id="task-name" label="TASK NAME" value={name} onChange={setName}/><div className="form-row"><label htmlFor="task-source">SOURCE TYPE</label><select id="task-source" className="form-control" value={sourceTypeKey} onChange={(event) => { setSourceTypeKey(event.target.value); setFormError(""); }}>{sourceTypes.map((source) => <option value={source.source_type_key} key={source.source_type_key}>{source.name} · {source.source_type_key}</option>)}</select></div>{sourceTypeKey === "public-api" ? <><PublicApiFields value={apiForm} onChange={setApiForm}/><PublicApiResponseFormatFields value={apiForm} onChange={setApiForm} idPrefix="api"/></> : sourceTypeKey === "public-web" ? <WebsiteFields value={websiteForm} onChange={setWebsiteForm} idPrefix="web"/> : sourceTypeKey === "public-video" ? <VideoFields value={videoForm} onChange={setVideoForm} idPrefix="video"/> : <div className="form-row"><label htmlFor="task-input">{sourceTypeKey === "manual-note" ? "RESEARCH NOTE" : "SEARCH QUERY"}</label><textarea id="task-input" className="form-control task-input" value={value} onChange={(event) => setValue(event.target.value)} required/></div>}<AiExtractionFields value={aiForm} onChange={setAiForm} idPrefix="task-ai"/>{formError ? <div className="inline-error" role="alert">{formError}</div> : null}<div className="form-split"><div className="form-row"><label htmlFor="task-schedule">SCHEDULE</label><select id="task-schedule" className="form-control" value={scheduleType} onChange={(event) => setScheduleType(event.target.value)}><option value="manual">Manual</option><option value="interval">Interval</option><option value="cron">Cron</option></select></div>{scheduleType !== "manual" ? <TextField id="task-expression" label={scheduleType === "interval" ? "INTERVAL" : "CRON EXPRESSION"} value={scheduleExpression} onChange={setScheduleExpression}/> : null}</div><label className="checkbox-row"><input type="checkbox" checked={runNow} onChange={(event) => setRunNow(event.target.checked)}/><span>Run this task immediately after creation</span></label><div className="form-actions"><button type="button" className="button subtle" onClick={onClose}>Cancel</button><button className="button primary" disabled={busy || (!specialized && !value.trim())}><Icon name="plus"/>{busy ? "Creating…" : "Create task"}</button></div></form></section></div>;
+  return <div className="modal-layer" onMouseDown={(event) => event.target === event.currentTarget && onClose()}><section className="research-dialog modal-open task-dialog" role="dialog" aria-modal="true" aria-label="Create collection task"><div className="modal-head"><div><h2>Create a collection task</h2><p>Configure text, websites, APIs, video transcripts, schedules, credentials, and optional AI extraction.</p></div><button className="icon-button" onClick={onClose} aria-label="Close"><Icon name="close"/></button></div><form className="form-body" onSubmit={submit}>{guided ? <GuidedFormHint>Use this known sample and keep Run immediately selected so the guide can verify the result.</GuidedFormHint> : null}<TextField id="task-name" label="TASK NAME" value={name} onChange={setName}/><div className="form-row"><label htmlFor="task-source">SOURCE TYPE</label><select id="task-source" className="form-control" value={sourceTypeKey} onChange={(event) => { setSourceTypeKey(event.target.value); setFormError(""); }}>{sourceTypes.map((source) => <option value={source.source_type_key} key={source.source_type_key}>{source.name} · {source.source_type_key}</option>)}</select></div>{sourceTypeKey === "public-api" ? <><PublicApiFields value={apiForm} onChange={setApiForm}/><PublicApiResponseFormatFields value={apiForm} onChange={setApiForm} idPrefix="api"/></> : sourceTypeKey === "public-web" ? <WebsiteFields value={websiteForm} onChange={setWebsiteForm} idPrefix="web"/> : sourceTypeKey === "public-video" ? <VideoFields value={videoForm} onChange={setVideoForm} idPrefix="video"/> : <div className="form-row"><label htmlFor="task-input">{sourceTypeKey === "manual-note" ? "RESEARCH NOTE" : pinnedApp ? "SEARCH QUERY — IGNORED FOR A SPECIFIC APP" : "SEARCH QUERY"}</label><textarea id="task-input" className="form-control task-input" value={value} onChange={(event) => setValue(event.target.value)} disabled={pinnedApp} required={!pinnedApp}/></div>}<AiExtractionFields sourceType={sourceTypeKey} value={aiForm} onChange={setAiForm} idPrefix="task-ai"/>{formError ? <div className="inline-error" role="alert">{formError}</div> : null}<div className="form-split"><div className="form-row"><label htmlFor="task-schedule">SCHEDULE</label><select id="task-schedule" className="form-control" value={scheduleType} onChange={(event) => setScheduleType(event.target.value)}><option value="manual">Manual</option><option value="interval">Interval</option><option value="cron">Cron</option></select></div>{scheduleType !== "manual" ? <TextField id="task-expression" label={scheduleType === "interval" ? "INTERVAL" : "CRON EXPRESSION"} value={scheduleExpression} onChange={setScheduleExpression}/> : null}</div><label className="checkbox-row"><input type="checkbox" checked={runNow} onChange={(event) => setRunNow(event.target.checked)}/><span>Run this task immediately after creation</span></label><div className="form-actions"><button type="button" className="button subtle" onClick={onClose}>Cancel</button><button className="button primary" disabled={busy || (!specialized && !pinnedApp && !value.trim())}><Icon name="plus"/>{busy ? "Creating…" : "Create task"}</button></div></form></section></div>;
 }
 
 function LegacyTaskDialog({ sourceTypes, busy, guided = false, onClose, onSubmit }: { sourceTypes: SourceType[]; busy: boolean; guided?: boolean; onClose: () => void; onSubmit: (input: TaskFormInput) => void }) {
@@ -2388,7 +2406,7 @@ function LegacyTaskDialog({ sourceTypes, busy, guided = false, onClose, onSubmit
 }
 
 function TaskEditorDialog({ task, busy, onClose, onSubmit }: { task: ResearchTask; busy: boolean; onClose: () => void; onSubmit: (input: TaskFormInput & { status: string }) => void }) {
-  const definition = task.query_definition && typeof task.query_definition === "object" && !Array.isArray(task.query_definition) ? task.query_definition as Record<string, unknown> : {};
+  const definition = task.query_definition && typeof task.query_definition === "object" && !Array.isArray(task.query_definition) ? task.query_definition : {};
   const [name, setName] = useState(task.name);
   const [value, setValue] = useState(task.source_type_key === "manual-note" ? task.query_text ?? String(definition.content ?? "") : task.query_text ?? "");
   const [status, setStatus] = useState(task.status);
@@ -2397,31 +2415,32 @@ function TaskEditorDialog({ task, busy, onClose, onSubmit }: { task: ResearchTas
   const [apiForm, setApiForm] = useState(() => publicApiFormFromTask(task));
   const [websiteForm, setWebsiteForm] = useState(() => websiteFormFromTask(task));
   const [videoForm, setVideoForm] = useState(() => videoFormFromTask(task));
-  const [aiForm, setAiForm] = useState(() => aiExtractionFromTask(task));
+  const [aiForm, setAiForm] = useState(() => aiExtractionFromDefinition(task.query_definition));
+  const pinnedApp = isAppleReview(task.source_type_key, aiForm) && Boolean(aiForm.trackId.trim());
   const [formError, setFormError] = useState("");
   const submit = (event: FormEvent) => {
     event.preventDefault(); setFormError("");
     try {
-      const aiExtraction = aiExtractionDefinition(aiForm);
+      const query = (fields: JsonObject) => taskQueryDefinition(task.source_type_key, aiForm, { ...definition, ...fields });
       if (task.source_type_key === "public-api") {
         const api = publicApiPayload(apiForm);
-        onSubmit({ name: name.trim(), sourceTypeKey: task.source_type_key, value: apiForm.endpoint.trim(), status, scheduleType, scheduleExpression: scheduleExpression.trim(), runNow: false, ...api, queryDefinition: { ...api.queryDefinition, ai_extraction: aiExtraction } }); return;
+        onSubmit({ name: name.trim(), sourceTypeKey: task.source_type_key, value: apiForm.endpoint.trim(), status, scheduleType, scheduleExpression: scheduleExpression.trim(), runNow: false, ...api, queryDefinition: query(api.queryDefinition) }); return;
       }
       if (task.source_type_key === "public-web") {
         const urls = websiteForm.urls.split(/\r?\n/).map((item) => item.trim()).filter(Boolean);
         if (urls.length === 0) throw new Error("Enter at least one website URL.");
         const authentication = authPayload(websiteForm.auth);
-        onSubmit({ name: name.trim(), sourceTypeKey: task.source_type_key, value: urls[0]!, status, scheduleType, scheduleExpression: scheduleExpression.trim(), runNow: false, credentialRef: authentication.credentialRef, configuration: { url: urls[0]!, headers: parseJsonObject(websiteForm.headers, "Website headers"), auth: authentication.auth }, queryText: urls[0]!, queryDefinition: { title: name.trim(), urls, ai_extraction: aiExtraction } }); return;
+        onSubmit({ name: name.trim(), sourceTypeKey: task.source_type_key, value: urls[0]!, status, scheduleType, scheduleExpression: scheduleExpression.trim(), runNow: false, credentialRef: authentication.credentialRef, configuration: { url: urls[0]!, headers: parseJsonObject(websiteForm.headers, "Website headers"), auth: authentication.auth }, queryText: urls[0]!, queryDefinition: query({ title: name.trim(), urls }) }); return;
       }
       if (task.source_type_key === "public-video") {
         const authentication = videoForm.transcriptMode === "transcription-api" ? authPayload(videoForm.auth) : { credentialRef: null, auth: { type: "none" } as JsonObject };
-        onSubmit({ name: name.trim(), sourceTypeKey: task.source_type_key, value: videoForm.videoUrl.trim(), status, scheduleType, scheduleExpression: scheduleExpression.trim(), runNow: false, credentialRef: authentication.credentialRef, configuration: { video_url: videoForm.videoUrl.trim(), transcript_mode: videoForm.transcriptMode, transcript_endpoint: videoForm.transcriptEndpoint.trim(), headers: parseJsonObject(videoForm.headers, "Transcription headers"), auth: authentication.auth }, queryText: videoForm.videoUrl.trim(), queryDefinition: { title: videoForm.title.trim() || name.trim(), transcript: videoForm.transcript, transcript_url: videoForm.transcriptUrl.trim(), transcript_response_format: videoForm.transcriptResponseFormat, transcript_text_path: videoForm.transcriptTextPath.trim(), language: videoForm.language.trim(), ai_extraction: aiExtraction } }); return;
+        onSubmit({ name: name.trim(), sourceTypeKey: task.source_type_key, value: videoForm.videoUrl.trim(), status, scheduleType, scheduleExpression: scheduleExpression.trim(), runNow: false, credentialRef: authentication.credentialRef, configuration: { video_url: videoForm.videoUrl.trim(), transcript_mode: videoForm.transcriptMode, transcript_endpoint: videoForm.transcriptEndpoint.trim(), headers: parseJsonObject(videoForm.headers, "Transcription headers"), auth: authentication.auth }, queryText: videoForm.videoUrl.trim(), queryDefinition: query({ title: videoForm.title.trim() || name.trim(), transcript: videoForm.transcript, transcript_url: videoForm.transcriptUrl.trim(), transcript_response_format: videoForm.transcriptResponseFormat, transcript_text_path: videoForm.transcriptTextPath.trim(), language: videoForm.language.trim() }) }); return;
       }
-      if (!value.trim()) return;
-      onSubmit({ name: name.trim(), sourceTypeKey: task.source_type_key, value: value.trim(), status, scheduleType, scheduleExpression: scheduleExpression.trim(), runNow: false, credentialRef: null, configuration: task.connection_configuration && typeof task.connection_configuration === "object" && !Array.isArray(task.connection_configuration) ? task.connection_configuration : {}, queryText: value.trim(), queryDefinition: { ...definition, ...(task.source_type_key === "manual-note" ? { content: value.trim() } : { query: value.trim() }), ai_extraction: aiExtraction } });
+      if (!value.trim() && !pinnedApp) return;
+      onSubmit({ name: name.trim(), sourceTypeKey: task.source_type_key, value: value.trim(), status, scheduleType, scheduleExpression: scheduleExpression.trim(), runNow: false, credentialRef: null, configuration: task.connection_configuration && typeof task.connection_configuration === "object" && !Array.isArray(task.connection_configuration) ? task.connection_configuration : {}, queryText: value.trim(), queryDefinition: query({ ...(task.source_type_key === "manual-note" ? { content: value.trim() } : { query: value.trim() }) }) });
     } catch (caught) { setFormError(messageOf(caught)); }
   };
-  return <div className="modal-layer" onMouseDown={(event) => event.target === event.currentTarget && !busy && onClose()}><section className="research-dialog modal-open task-dialog" role="dialog" aria-modal="true" aria-label={`Edit ${task.name}`}><div className="modal-head"><div><h2>Edit collection task</h2><p>The source type stays fixed so historical evidence keeps the same provenance.</p></div><button className="icon-button" disabled={busy} onClick={onClose} aria-label="Close"><Icon name="close"/></button></div><form className="form-body" onSubmit={submit}><div className="form-split"><TextField id="task-edit-name" label="TASK NAME" value={name} onChange={setName}/><div className="form-row"><label htmlFor="task-edit-status">STATUS</label><select id="task-edit-status" className="form-control" value={status} onChange={(event) => setStatus(event.target.value)}><option value="active">Active</option><option value="paused">Paused</option><option value="draft">Draft</option><option value="archived">Archived</option></select></div></div>{task.source_type_key === "public-api" ? <><PublicApiFields value={apiForm} onChange={setApiForm} idPrefix="api-edit"/><PublicApiResponseFormatFields value={apiForm} onChange={setApiForm} idPrefix="api-edit"/></> : task.source_type_key === "public-web" ? <WebsiteFields value={websiteForm} onChange={setWebsiteForm} idPrefix="web-edit"/> : task.source_type_key === "public-video" ? <VideoFields value={videoForm} onChange={setVideoForm} idPrefix="video-edit"/> : <div className="form-row"><label htmlFor="task-edit-input">{task.source_type_key === "manual-note" ? "RESEARCH NOTE" : "SEARCH QUERY"}</label><textarea id="task-edit-input" className="form-control task-input" value={value} onChange={(event) => setValue(event.target.value)} required/></div>}<AiExtractionFields value={aiForm} onChange={setAiForm} idPrefix="task-edit-ai"/>{formError ? <div className="inline-error" role="alert">{formError}</div> : null}<div className="form-split"><div className="form-row"><label htmlFor="task-edit-schedule">SCHEDULE</label><select id="task-edit-schedule" className="form-control" value={scheduleType} onChange={(event) => setScheduleType(event.target.value)}><option value="manual">Manual</option><option value="interval">Interval</option><option value="cron">Cron</option></select></div>{scheduleType !== "manual" ? <TextField id="task-edit-expression" label={scheduleType === "interval" ? "INTERVAL" : "CRON EXPRESSION"} value={scheduleExpression} onChange={setScheduleExpression}/> : null}</div><div className="form-actions"><button type="button" className="button subtle" disabled={busy} onClick={onClose}>Cancel</button><button className="button primary" disabled={busy || !name.trim()}>{busy ? "Saving…" : "Save changes"}</button></div></form></section></div>;
+  return <div className="modal-layer" onMouseDown={(event) => event.target === event.currentTarget && !busy && onClose()}><section className="research-dialog modal-open task-dialog" role="dialog" aria-modal="true" aria-label={`Edit ${task.name}`}><div className="modal-head"><div><h2>Edit collection task</h2><p>The source type stays fixed so historical evidence keeps the same provenance.</p></div><button className="icon-button" disabled={busy} onClick={onClose} aria-label="Close"><Icon name="close"/></button></div><form className="form-body" onSubmit={submit}><div className="form-split"><TextField id="task-edit-name" label="TASK NAME" value={name} onChange={setName}/><div className="form-row"><label htmlFor="task-edit-status">STATUS</label><select id="task-edit-status" className="form-control" value={status} onChange={(event) => setStatus(event.target.value)}><option value="active">Active</option><option value="paused">Paused</option><option value="draft">Draft</option><option value="archived">Archived</option></select></div></div>{task.source_type_key === "public-api" ? <><PublicApiFields value={apiForm} onChange={setApiForm} idPrefix="api-edit"/><PublicApiResponseFormatFields value={apiForm} onChange={setApiForm} idPrefix="api-edit"/></> : task.source_type_key === "public-web" ? <WebsiteFields value={websiteForm} onChange={setWebsiteForm} idPrefix="web-edit"/> : task.source_type_key === "public-video" ? <VideoFields value={videoForm} onChange={setVideoForm} idPrefix="video-edit"/> : <div className="form-row"><label htmlFor="task-edit-input">{task.source_type_key === "manual-note" ? "RESEARCH NOTE" : pinnedApp ? "SEARCH QUERY — IGNORED FOR A SPECIFIC APP" : "SEARCH QUERY"}</label><textarea id="task-edit-input" className="form-control task-input" value={value} onChange={(event) => setValue(event.target.value)} disabled={pinnedApp} required={!pinnedApp}/></div>}<AiExtractionFields sourceType={task.source_type_key} value={aiForm} onChange={setAiForm} idPrefix="task-edit-ai"/>{formError ? <div className="inline-error" role="alert">{formError}</div> : null}<div className="form-split"><div className="form-row"><label htmlFor="task-edit-schedule">SCHEDULE</label><select id="task-edit-schedule" className="form-control" value={scheduleType} onChange={(event) => setScheduleType(event.target.value)}><option value="manual">Manual</option><option value="interval">Interval</option><option value="cron">Cron</option></select></div>{scheduleType !== "manual" ? <TextField id="task-edit-expression" label={scheduleType === "interval" ? "INTERVAL" : "CRON EXPRESSION"} value={scheduleExpression} onChange={setScheduleExpression}/> : null}</div><div className="form-actions"><button type="button" className="button subtle" disabled={busy} onClick={onClose}>Cancel</button><button className="button primary" disabled={busy || !name.trim()}>{busy ? "Saving…" : "Save changes"}</button></div></form></section></div>;
 }
 
 function LegacyTaskEditorDialog({ task, busy, onClose, onSubmit }: { task: ResearchTask; busy: boolean; onClose: () => void; onSubmit: (input: TaskFormInput & { status: string }) => void }) {

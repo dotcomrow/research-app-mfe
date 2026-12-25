@@ -3,62 +3,52 @@ import type { JsonObject } from "@dotcomrow/shell-contract";
 import { ApiWorkflowEditor, type ApiWorkflow, type ApiWorkflowRun } from "./api-workflow-editor";
 import { FindingWorkflowEditor } from "./finding-workflow-editor";
 import type { ResultActionApi, ResultActionCommand } from "./result-actions-client";
+import {
+  definition, hydrate, initialDraft, newReviewCondition, ref, reviewFields, sourceOptions,
+  type Binding, type Draft, type MapBlock, type Option, type ReviewCondition,
+} from "./result-action-definition";
 
-type Binding = { literal: string } | { reference: { from: string; path: string[] } };
-type MapBlock = { id: string; input: Binding };
-type Draft = {
-  name: string; revision: number; enabled: boolean; threshold: string; contains: string;
-  maps: MapBlock[]; subject: Binding; body: Binding;
-};
 type Sample = { id: string; title: string };
 type Run = { id: string; kind: string; status: string; createdAt: string };
-type Option = { from: string; key: string; label: string };
 
-const sourceOptions: Option[] = [
-  { from: "result", key: "title", label: "Result title" },
-  { from: "result", key: "summary", label: "Result summary" },
-  { from: "result", key: "source", label: "Source type" },
-];
-const ref = (from: string, key: string): Binding => ({ reference: { from, path: [key] } });
-const initialDraft: Draft = {
-  name: "Notify me about matching results", revision: 0, enabled: false, threshold: "0.8", contains: "",
-  maps: [], subject: ref("result", "title"), body: ref("result", "summary"),
-};
-
-function definition(draft: Draft) {
-  return {
-    version: 1, trigger: "research.processing.succeeded",
-    when: { match: "all", conditions: [
-      ...(draft.threshold.trim() ? [{ path: ["confidence"], operator: "atLeast", value: Number(draft.threshold) }] : []),
-      ...(draft.contains.trim() ? [{ path: ["summary"], operator: "contains", value: draft.contains.trim() }] : []),
-    ] },
-    steps: [
-      ...draft.maps.map((block) => ({ id: block.id, action: "map", inputs: { value: block.input } })),
-      { id: "notify", action: "notify", inputs: { subject: draft.subject, body: draft.body } },
-    ],
-  };
+function ReviewFilter({ condition, onChange, onRemove }: {
+  condition: ReviewCondition; onChange: (condition: ReviewCondition) => void; onRemove: () => void;
+}) {
+  const field = reviewFields.find((item) => item.key === condition.path[0])!;
+  return <div className="result-review-filter" role="group" aria-label={`Filter by ${field.label}`}>
+    <label><span>Review field</span><select value={field.key} onChange={(event) => {
+      const next = reviewFields.find((item) => item.key === event.target.value);
+      if (next) onChange(newReviewCondition(next));
+    }}>
+      {reviewFields.map(({ key, label }) => <option key={key} value={key}>{label}</option>)}
+    </select></label>
+    {"choices" in field ? (
+      <label><span>Equals</span><select value={condition.value} onChange={(event) => onChange({ ...condition, value: event.target.value })}>
+        {field.choices.map((choice) => <option key={choice} value={choice}>{choice}</option>)}
+      </select></label>
+    ) : <>
+      <label><span>Match</span><select value={condition.operator}
+        onChange={(event) => onChange({ ...condition, operator: event.target.value as ReviewCondition["operator"] })}>
+        <option value="contains">Contains</option>
+        <option value="equals">Equals</option>
+      </select></label>
+      <label><span>Text</span><input value={condition.value} maxLength={500} required
+        onChange={(event) => onChange({ ...condition, value: event.target.value })}/></label>
+    </>}
+    <button type="button" className="button subtle" onClick={onRemove}>Remove filter</button>
+  </div>;
 }
 
-function hydrate(reply: JsonObject): Draft {
-  if (!reply.workflow) return initialDraft;
-  const saved = reply.workflow as unknown as {
-    name: string; revision: number; enabled: boolean;
-    definition: {
-      when: { conditions: Array<{ operator: string; value: number | string }> };
-      steps: Array<{ id: string; action: string; inputs: Record<string, Binding> }>;
-    };
-  };
-  const conditions = saved.definition.when.conditions;
-  const notify = saved.definition.steps.find((step) => step.action === "notify");
-  return {
-    name: saved.name, revision: saved.revision, enabled: saved.enabled,
-    threshold: String(conditions.find((condition) => condition.operator === "atLeast")?.value ?? ""),
-    contains: String(conditions.find((condition) => condition.operator === "contains")?.value ?? ""),
-    maps: saved.definition.steps.flatMap((step) => step.action === "map" && step.inputs.value
-      ? [{ id: step.id, input: step.inputs.value }] : []),
-    subject: notify?.inputs.subject ?? initialDraft.subject,
-    body: notify?.inputs.body ?? initialDraft.body,
-  };
+function ReviewChecks({ checks }: { checks: JsonObject["checks"] }) {
+  if (!Array.isArray(checks)) return null;
+  const items = checks.flatMap((check, index) => {
+    if (!check || typeof check !== "object" || Array.isArray(check) || !Array.isArray(check.path)) return [];
+    const key = check.path[0];
+    const field = reviewFields.find((item) => item.key === key);
+    if (!field) return [];
+    return [<li key={index}>{field.label} {String(check.operator)} “{String(check.value)}” — {check.matched ? "Matched" : "No match"}</li>];
+  });
+  return items.length ? <ul className="result-action-preview">{items}</ul> : null;
 }
 
 function BindingField({ label, value, options, onChange }: {
@@ -164,6 +154,9 @@ export function ResultActions({ api, workspaceId, projectId, onOpenInvestigation
     setMaps(blocks);
   }
 
+  // Reserve two of the worker’s 20 conditions for confidence and summary.
+  const maxReviewFilters = 18;
+  const incompleteFilter = draft.reviews.some((condition) => !condition.value.trim());
   const optionsThrough = (count: number) => [
     ...sourceOptions, ...draft.maps.slice(0, count).map((block, index) => ({
       from: block.id, key: "value", label: `Map value ${index + 1} output`,
@@ -218,6 +211,12 @@ export function ResultActions({ api, workspaceId, projectId, onOpenInvestigation
           <legend>Match a result</legend>
           <label><span>Minimum confidence</span><input type="number" min="0" max="1" step="0.01" value={draft.threshold} onChange={(event) => update({ threshold: event.target.value })}/></label>
           <label><span>Summary contains</span><input value={draft.contains} maxLength={500} onChange={(event) => update({ contains: event.target.value })}/></label>
+          {draft.reviews.map((condition, index) => <ReviewFilter key={index} condition={condition}
+            onChange={(next) => update({ reviews: draft.reviews.map((item, i) => i === index ? next : item) })}
+            onRemove={() => update({ reviews: draft.reviews.filter((_, i) => i !== index) })}/>)}
+          <button type="button" className="button subtle" disabled={draft.reviews.length >= maxReviewFilters}
+            onClick={() => update({ reviews: [...draft.reviews, newReviewCondition(reviewFields[0])] })}>Add review filter</button>
+          <p>Review filters require results processed with Review analysis. All filters must match. Preview before using a review field in a notification, as some details may be blank.</p>
         </fieldset>
         {draft.maps.map((block, index) => <fieldset disabled={Boolean(busy)} key={block.id}>
           <legend>Map value {index + 1}</legend>
@@ -237,7 +236,7 @@ export function ResultActions({ api, workspaceId, projectId, onOpenInvestigation
           <BindingField label="Title" value={draft.subject} options={optionsThrough(draft.maps.length)} onChange={(subject) => update({ subject })}/>
           <BindingField label="Message" value={draft.body} options={optionsThrough(draft.maps.length)} onChange={(body) => update({ body })}/>
         </fieldset>
-        <button type="submit" className="button primary" disabled={Boolean(busy) || !dirty}>{busy === "save" ? "Saving…" : "Save workflow"}</button>
+        <button type="submit" className="button primary" disabled={Boolean(busy) || !dirty || incompleteFilter}>{busy === "save" ? "Saving…" : "Save workflow"}</button>
       </form>
 
       <fieldset className="result-action-test" disabled={Boolean(busy)}>
@@ -247,7 +246,7 @@ export function ResultActions({ api, workspaceId, projectId, onOpenInvestigation
           {samples.map((result) => <option key={result.id} value={result.id}>{result.title}</option>)}
         </select></label>
         <div className="result-action-buttons">
-          <button type="button" className="button subtle" disabled={!resultId} onClick={() => void perform("preview", async () => {
+          <button type="button" className="button subtle" disabled={!resultId || incompleteFilter} onClick={() => void perform("preview", async () => {
             setPreview(await request("preview", { resultId, definition: definition(draft) }));
           })}>Preview result</button>
           <button type="button" className="button primary" disabled={!resultId || !draft.revision || dirty} onClick={() => void perform("test", async () => {
@@ -256,6 +255,7 @@ export function ResultActions({ api, workspaceId, projectId, onOpenInvestigation
             applyLoad(await request("load"), false);
           })}>Send test notification</button>
         </div>
+        {preview && <ReviewChecks checks={preview.checks}/>}
         {preview && (preview.message ? <div className="result-action-preview">
           <strong>{String((preview.message as JsonObject).subject || "")}</strong>
           <p>{String((preview.message as JsonObject).body || "")}</p>
