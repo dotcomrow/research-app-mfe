@@ -126,9 +126,6 @@ jobs:
       packages: read
     env:
       NODE_AUTH_TOKEN: ${{ github.token }}
-      MODULE_REGISTRY_SERVICE_URL_PROD: ${{ vars.MODULE_REGISTRY_SERVICE_URL_PROD || secrets.MODULE_REGISTRY_SERVICE_URL_PROD }}
-      MODULE_REGISTRY_SERVICE_URL: ${{ vars.MODULE_REGISTRY_SERVICE_URL || secrets.MODULE_REGISTRY_SERVICE_URL }}
-      MODULE_REGISTRY_SERVICE_URL_PREVIEW: ${{ vars.MODULE_REGISTRY_SERVICE_URL_PREVIEW || secrets.MODULE_REGISTRY_SERVICE_URL_PREVIEW }}
       MODULE_REGISTRY_SERVICE_PUBLISH_PATH: ${{ vars.MODULE_REGISTRY_SERVICE_PUBLISH_PATH || '/v1/modules/publish' }}
       MODULE_REGISTRY_SERVICE_GOOGLE_SERVICE_ACCOUNT_EMAIL: ${{ secrets.MODULE_REGISTRY_SERVICE_GOOGLE_SERVICE_ACCOUNT_EMAIL }}
       MODULE_REGISTRY_SERVICE_GOOGLE_SERVICE_ACCOUNT_PRIVATE_KEY: ${{ secrets.MODULE_REGISTRY_SERVICE_GOOGLE_SERVICE_ACCOUNT_PRIVATE_KEY }}
@@ -232,25 +229,15 @@ jobs:
           TARGET="${MODULE_REGISTRY_TARGET:-preview}"
 
           case "${TARGET}" in
-            preview)
-              TARGET_URL="${MODULE_REGISTRY_SERVICE_URL_PREVIEW:-${MODULE_REGISTRY_SERVICE_URL}}"
-              if [[ -z "${TARGET_URL}" ]]; then
-                echo "Missing MODULE_REGISTRY_SERVICE_URL_PREVIEW (or MODULE_REGISTRY_SERVICE_URL) for preview publish."
-                exit 1
-              fi
-              ;;
-            production)
-              TARGET_URL="${MODULE_REGISTRY_SERVICE_URL_PROD:-${MODULE_REGISTRY_SERVICE_URL}}"
-              if [[ -z "${TARGET_URL}" ]]; then
-                echo "Missing MODULE_REGISTRY_SERVICE_URL_PROD (or MODULE_REGISTRY_SERVICE_URL) for production publish."
-                exit 1
-              fi
-              ;;
+            preview|production) ;;
             *)
               echo "Unsupported MODULE_REGISTRY_TARGET: ${TARGET}. Expected preview or production."
               exit 1
               ;;
           esac
+
+          # Release channel and registry deployment environment are independent.
+          TARGET_URL="https://cloudflare-mfe-module-registry-service.suncoast.systems"
 
           echo "Resolved ${TARGET} registry URL for publish."
           echo "registry_target=${TARGET}" >> "$GITHUB_OUTPUT"
@@ -260,7 +247,6 @@ jobs:
         if: ${{ steps.registry_url.outputs.registry_service_url != '' }}
         env:
           MODULE_REGISTRY_SERVICE_URL: ${{ steps.registry_url.outputs.registry_service_url }}
-          MODULE_REGISTRY_SERVICE_URL_PREVIEW: ${{ steps.registry_url.outputs.registry_service_url }}
           MODULE_PUBLISH_MANIFEST_PATH: dist/module.publish.json
         run: node scripts/notify-catalog-service.mjs
 
