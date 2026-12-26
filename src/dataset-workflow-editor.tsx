@@ -1,6 +1,8 @@
 import { useEffect, useRef, useState } from "react";
 import type { JsonObject } from "@dotcomrow/shell-contract";
 import type { ResultActionApi } from "./result-actions-client";
+import { DatasetWorkflowGraph } from "./dataset-workflow-graph";
+import type { WorkflowNode } from "./dataset-workflow-graph";
 
 type Operator="exists"|"equals"|"contains"|"atLeast"|"atMost";
 type Rule={field:string;operator:Operator;value?:string|number|boolean|null};
@@ -17,7 +19,7 @@ const paymentAI:AI={model:"qwen3:14b",batchSize:5,requireEvidence:true,inputFiel
 type Stage={id:string;name:string;input:string;rules:{match:"all"|"any";conditions:Rule[]};groupBy:{field:string;as:string}[];outputs:Output[];ai?:AI};
 type Definition={version:1;stages:Stage[]};
 type Schedule="manual"|"daily"|"weekly";
-type Saved={id:string;name:string;revision:number;definition:Definition;schedule:Schedule;next_run_at?:string;last_run_at?:string;last_run?:Preview;last_error?:string;run_status?:"idle"|"queued"|"running"|"succeeded"|"failed";run_progress?:{stageName:string|null;stageIndex:number;stageCount:number;processed:number;total:number;calls:number;inputCount:number;aiSucceeded?:number;aiFailed?:number;aiUnlabeled?:number;attempt?:number;lastBatchElapsedMs?:number;lastBatchError?:{code:string;offset:number;attempt:number;elapsedMs:number}}};
+type Saved={id:string;name:string;revision:number;definition:Definition;schedule:Schedule;next_run_at?:string;last_run_at?:string;last_run?:Preview;last_error?:string;run_status?:"idle"|"queued"|"running"|"succeeded"|"failed";run_progress?:{stageName:string|null;stageIndex:number;stageCount:number;processed:number;total:number;calls:number;inputCount:number;aiSucceeded?:number;aiFailed?:number;aiUnlabeled?:number;repairPending?:number;attempt?:number;lastBatchElapsedMs?:number;lastBatchError?:{code:string;offset:number;attempt:number;elapsedMs:number}}};
 function aiFailureLabel(code:string):string{
   if(/^dataset_ai_http_[1-5][0-9]{2}$/.test(code))return `Local provider returned HTTP ${code.slice(-3)}`;
   const labels:Record<string,string>={dataset_ai_timeout:"Local model timed out",dataset_ai_transport:"Local model connection failed",dataset_ai_schema:"Response did not match the requested output schema",dataset_ai_invalid_json:"Invalid model JSON",dataset_ai_invalid_provider_json:"Invalid provider response",dataset_ai_requires_internal_ollama:"Internal Ollama endpoint required",incomplete_response:"Model response reached its output limit",record_id_mismatch:"Response omitted or changed record IDs",missing_input:"Required input text is missing",missing_evidence:"No evidence quote for a non-null label",ungrounded_quote:"Evidence quote was not found verbatim",batch_limit:"Batch exceeds its configured size"};
@@ -47,6 +49,29 @@ const fields=[
 ] as const;
 const outputLabels:Record<Output,string>={notification:"Notification",email:"Email",api:"Call an API"};
 const json=(value:unknown)=>JSON.parse(JSON.stringify(value)) as JsonObject;
+const object=(value:unknown):JsonObject|null=>value&&typeof value==="object"&&!Array.isArray(value)?value as JsonObject:null;
+const resultValue=(value:unknown)=>value===null||value===undefined?"Not supplied":typeof value==="object"?JSON.stringify(value):String(value);
+
+function DatasetResultRecords({records,stageNames}:{records:JsonObject[];stageNames:Record<string,string>}){
+  if(!records.length)return <p>No matching records.</p>;
+  return <div className="dataset-record-list">{records.map((record,i)=>{
+    const group=object(record.group), ai=object(record.ai);
+    const title=typeof record.title==="string"&&record.title?record.title:group?"Grouped records":"Record "+(i+1);
+    return <article className="dataset-result-record" key={String(record.id??i)}>
+      <div className="dataset-record-title"><strong>{title}</strong>{typeof record.count==="number"&&<span>{record.count} records</span>}</div>
+      {!group&&<small>{[record.app,record.source].filter(v=>typeof v==="string"&&v).join(" · ")}</small>}
+      {group&&<dl>{Object.entries(group).map(([key,value])=><div key={key}><dt>{key}</dt><dd>{resultValue(value)}</dd></div>)}</dl>}
+      {ai&&Object.entries(ai).map(([key,value])=>{const output=object(value);if(!output)return null;const values=object(output.values);return <section key={key} className="dataset-record-ai">
+        <div><strong>{stageNames[key]??key}</strong><span data-status={output.status==="failed"?"failed":"succeeded"}>{resultValue(output.status)}</span></div>
+        {values&&<dl>{Object.entries(values).map(([field,label])=><div key={field}><dt>{field}</dt><dd>{resultValue(label)}</dd></div>)}</dl>}
+        {typeof output.evidenceQuote==="string"&&output.evidenceQuote&&<blockquote>{output.evidenceQuote}</blockquote>}
+        {typeof output.failureCode==="string"&&<p>{aiFailureLabel(output.failureCode)}</p>}
+      </section>;})}
+      {typeof record.text==="string"&&record.text&&<details><summary>Original record text</summary><p className="dataset-record-text">{record.text}</p></details>}
+      <details><summary>Raw record</summary><pre className="dataset-sample">{JSON.stringify(record,null,2)}</pre></details>
+    </article>;
+  })}</div>;
+}
 function Field({label,value,onChange,options,id}:{label:string;value:string;onChange:(v:string)=>void;options:readonly (readonly [string,string])[];id:string}){
   const isCustom=!options.some(([v])=>v===value);
   return <div className="dataset-field"><label><span>{label}</span><select value={isCustom?"__custom":value} onChange={e=>onChange(e.target.value==="__custom"?"":e.target.value)}>
@@ -64,6 +89,10 @@ export function DatasetWorkflowEditor({api,workspaceId,projectId}:{api:ResultAct
   const [busy,setBusy]=useState("loading");
   const [error,setError]=useState("");
   const [notice,setNotice]=useState("");
+  const [selectedId,setSelectedId]=useState("project");
+  const inspectorRef=useRef<HTMLElement>(null);
+  const graphRef=useRef<HTMLDivElement>(null);
+  const [inspectorTab,setInspectorTab]=useState<"setup"|"rules"|"ai"|"output"|"results">("setup");
   const [inspection,setInspection]=useState<{stageId:string;offset:number;total:number;records:JsonObject[]}|null>(null);
   const running=saved?.run_status==="running"||saved?.run_status==="queued";
   const hasAI=definition.stages.some(s=>s.ai);
@@ -72,12 +101,12 @@ export function DatasetWorkflowEditor({api,workspaceId,projectId}:{api:ResultAct
   const request=(operation:"dataset-load"|"dataset-save"|"dataset-preview"|"dataset-run"|"dataset-results",payload:JsonObject={})=>api(operation,{workspaceId,projectId,...payload},session.current.signal);
   const apply=(value:Saved|null,replace:boolean)=>{
     setSaved(value);
-    if(value&&replace){setDefinition(value.definition);setName(value.name);setSchedule(value.schedule);}
-    if(replace)setPreview(value?.last_run??null);
+    if(value&&replace){setDefinition(value.definition);setName(value.name);setSchedule(value.schedule);setSelectedId(current=>value.definition.stages.some(s=>s.id===current)?current:"project");}
+    if(replace)setPreview(value?.run_status==="running"||value?.run_status==="queued"||value?.run_status==="failed"?null:value?.last_run??null);
     setReady(true);
   };
   useEffect(()=>{
-    const ctl=new AbortController();session.current=ctl;setReady(false);setBusy("loading");setError("");
+    const ctl=new AbortController();session.current=ctl;setReady(false);setBusy("loading");setError("");setSelectedId("project");setInspectorTab("setup");setInspection(null);
     void api("dataset-load",{workspaceId,projectId},ctl.signal).then(reply=>{
       if(!ctl.signal.aborted)apply((reply.datasetWorkflow??null) as unknown as Saved|null,true);
     }).catch(e=>{if(!ctl.signal.aborted)setError(e instanceof Error?e.message:"Workflow could not load.");})
@@ -87,9 +116,9 @@ export function DatasetWorkflowEditor({api,workspaceId,projectId}:{api:ResultAct
   function edit(next:Definition){setDefinition(next);setPreview(null);setInspection(null);setNotice("");}
   function update(id:string,change:Partial<Stage>){edit({...definition,stages:definition.stages.map(s=>s.id===id?{...s,...change}:s)});}
   function append(input:string){
-    if(definition.stages.length>=12)return;
+    if(definition.stages.length>=12||running||busy)return;
     let n=1;while(definition.stages.some(s=>s.id==="step-"+n))n++;
-    edit({...definition,stages:[...definition.stages,blankStage("step-"+n,input)]});
+    edit({...definition,stages:[...definition.stages,blankStage("step-"+n,input)]});setSelectedId("step-"+n);setInspectorTab("setup");focusInspector();
   }
   async function perform(label:string,task:()=>Promise<void>){
     const ctl=session.current;setError("");setNotice("");setBusy(label);
@@ -117,16 +146,37 @@ export function DatasetWorkflowEditor({api,workspaceId,projectId}:{api:ResultAct
   const valid=Boolean(name.trim())&&definition.stages.every(s=>s.name.trim()&&s.rules.conditions.every(r=>/^[A-Za-z0-9_-]+(?:\.[A-Za-z0-9_-]+){0,7}$/.test(r.field)&&
     (r.operator==="exists"||r.value!==undefined&&r.value!==""&&(typeof r.value!=="number"||Number.isFinite(r.value))))&&
     (!s.ai||s.ai.instruction.trim()&&s.ai.inputFields.length>0&&s.ai.inputFields.every(f=>/^[A-Za-z0-9_-]+(?:\.[A-Za-z0-9_-]+){0,7}$/.test(f))&&s.ai.fields.length>0&&s.ai.fields.every(f=>/^[a-z][a-z0-9_-]{0,39}$/.test(f.name)&&(f.type!=="enum"||(f.values??[]).length>=2&&(f.values??[]).every(v=>v.trim())))&&s.groupBy.length===0)&&s.groupBy.every(g=>g.field&&/^[a-z][a-z0-9_-]{0,39}$/.test(g.as))&&new Set(s.groupBy.map(g=>g.as)).size===s.groupBy.length);
+  const selected=definition.stages.find(s=>s.id===selectedId);
+  const selectedKey=selected?.id??"project";
+  const progress=saved?.run_progress;
+  const groupedOutput=(stage:Stage):boolean=>Boolean(stage.groupBy.length||definition.stages.find(t=>t.id===stage.input&&groupedOutput(t)));
+  const stageNames=Object.fromEntries(definition.stages.map(stage=>[stage.id,stage.name]));
+  const focusInspector=()=>{if(typeof window!=="undefined"&&window.matchMedia("(max-width:1190px)").matches)requestAnimationFrame(()=>inspectorRef.current?.scrollIntoView({block:"start"}));};
+  const nodes:WorkflowNode[]=definition.stages.map((stage,index)=>{
+    const result=preview?.stages.find(item=>item.id===stage.id);
+    let state:WorkflowNode["state"]="draft";
+    if(!dirty&&saved?.run_status==="failed"&&progress)state=index<progress.stageIndex?"complete":index===progress.stageIndex?"failed":"waiting";
+    else if(running&&progress){state=index<progress.stageIndex?"complete":index===progress.stageIndex?"running":"waiting";}
+    else if(running)state="waiting";
+    else if(result)state=(result.aiFailed??0)>0?"warning":"complete";
+    else if(saved?.run_status==="succeeded"&&!dirty)state="complete";
+    return {id:stage.id,input:stage.input,name:stage.name,
+      kind:stage.ai?"ai":stage.groupBy.length?"aggregate":stage.rules.conditions.length?"filter":"transform",
+      detail:stage.ai?`${stage.ai.model} · ${stage.ai.fields.length} output ${stage.ai.fields.length===1?"field":"fields"}`:stage.groupBy.length?`Group by ${stage.groupBy.map(g=>g.as).join(", ")}`:stage.rules.conditions.length?`${stage.rules.conditions.length} ${stage.rules.conditions.length===1?"rule":"rules"} · match ${stage.rules.match}`:"All input records",
+      state,count:result?.outputCount,unit:groupedOutput(stage)?"groups":"records",outputs:stage.outputs.map(action=>outputLabels[action])};
+  });
+  const selectNode=(id:string)=>{setSelectedId(id);setInspectorTab("setup");focusInspector();};
+  const locked=running||Boolean(busy);
   return <div className="dataset-workflow-editor">
     <div className="dataset-workflow-intro">
       <h2>Build a multi-stage workflow</h2>
-      <p>Each step receives a dataset, applies its own rules, and produces a new dataset. Connect any earlier output to another step to refine, group, or branch your research.</p>
+      <p>Connect processing steps to create branches, apply rules, and refine datasets.</p>
     </div>
     {error&&<p className="error-banner" role="alert">{error}</p>}{notice&&<p role="status">{notice}</p>}
     {!ready?<button className="button subtle" disabled={Boolean(busy)} onClick={()=>void perform("loading",async()=>apply((await request("dataset-load")).datasetWorkflow as unknown as Saved|null,true))}>{busy?"Loading workflow…":"Retry loading"}</button>:<>
-      <button className="button subtle" disabled={running} onClick={()=>edit(structuredClone(aiStarter))}>Use local AI review analysis template</button>
-      <div className="dataset-workflow-toolbar"><label><span>Workflow name</span><input value={name} maxLength={100} onChange={e=>setName(e.target.value)} /></label>
-       <label><span>Evaluate</span><select value={schedule} onChange={e=>setSchedule(e.target.value as Schedule)}><option value="manual">Manually (no schedule)</option><option value="daily">Daily</option><option value="weekly">Weekly</option></select></label>
+      <div className="dataset-workflow-toolbar"><label><span>Workflow name</span><input disabled={locked} value={name} maxLength={100} onChange={e=>setName(e.target.value)} /></label>
+       <label><span>Evaluate</span><select disabled={locked} value={schedule} onChange={e=>setSchedule(e.target.value as Schedule)}><option value="manual">Manually (no schedule)</option><option value="daily">Daily</option><option value="weekly">Weekly</option></select></label>
+       <div className="dataset-toolbar-actions"><button className="button subtle" disabled={locked} onClick={()=>{edit(structuredClone(aiStarter));selectNode("project");}}>Use local AI review analysis template</button>
        <button className="button subtle" disabled={Boolean(busy)||!valid||hasAI||running} onClick={()=>void perform("preview",async()=>{
          const reply=await request("dataset-preview",{definition:json(definition)});if(!session.current.signal.aborted)setPreview(reply as unknown as Preview);
        })}>{busy==="preview"?"Evaluating…":"Preview on project data"}</button>
@@ -136,23 +186,32 @@ export function DatasetWorkflowEditor({api,workspaceId,projectId}:{api:ResultAct
        })}>{busy==="save"?"Saving…":schedule==="manual"?"Save workflow":"Save & schedule"}</button>
        <button className="button primary" disabled={Boolean(busy)||!valid||dirty||running} onClick={()=>void perform("run",async()=>{
          const reply=await request("dataset-run",{revision:saved!.revision});setSaved(reply.datasetWorkflow as unknown as Saved);setPreview(null);setInspection(null);setNotice("Background run queued.");
-       })}>{running?"Running…":"Run saved workflow"}</button>
+       })}>{running?"Running…":"Run saved workflow"}</button></div>
       </div>
       {hasAI&&<p className="dataset-workflow-note">AI stages use the platform's local Ollama models. Save the workflow and run it in the background; no paid model is called. Failed records remain in the result with a failed status.</p>}
       {saved?.run_status&&saved.run_status!=="idle"&&<div role="status" className="dataset-workflow-history"><strong>Run: {saved.run_status==="succeeded"?(saved.last_run?.stages.some(s=>(s.aiFailed??0)>0)?"completed with AI failures":"completed"):saved.run_status}</strong>{saved.run_progress&&<span> · {saved.run_progress.stageName??"All steps"} · Step {Math.min(saved.run_progress.stageIndex+1,saved.run_progress.stageCount)} of {saved.run_progress.stageCount} · {saved.run_progress.processed}/{saved.run_progress.total} records checkpointed · {saved.run_progress.calls} local calls</span>}
-        {saved.run_progress?.aiSucceeded!==undefined&&<p>{saved.run_progress.aiSucceeded} validated responses ({saved.run_progress.aiUnlabeled??0} with no labels) · {saved.run_progress.aiFailed??0} failed{saved.run_progress.attempt?" · Retrying current batch":""}</p>}
+        {saved.run_progress?.aiSucceeded!==undefined&&<p>{saved.run_progress.aiSucceeded} validated responses ({saved.run_progress.aiUnlabeled??0} with no labels) · {saved.run_progress.aiFailed??0} failed{saved.run_progress.repairPending?` · ${saved.run_progress.repairPending} pending repair`:""}{saved.run_progress.attempt?" · Retrying current batch":""}</p>}
         {saved.run_progress?.lastBatchError&&<p>Most recent AI error: {aiFailureLabel(saved.run_progress.lastBatchError.code)} · attempt {saved.run_progress.lastBatchError.attempt} · {Math.round(saved.run_progress.lastBatchError.elapsedMs/1000)}s</p>}
       </div>}
       <p className="dataset-workflow-note">Notifications, email, and API routes are preview-only in this version. Scheduled evaluations save their latest result without contacting recipients or external services.</p>
       {saved&&<div className="dataset-workflow-history"><span>{saved.last_run_at?`Last completed evaluation: ${new Date(saved.last_run_at).toLocaleString()}`:"No completed evaluation yet"}{saved.last_error?" · "+saved.last_error:""}</span>
         {saved.next_run_at&&<span>Next: {new Date(saved.next_run_at).toLocaleString()}</span>}
         <button className="button subtle" disabled={Boolean(busy)||dirty} onClick={()=>void perform("refresh",async()=>apply((await request("dataset-load")).datasetWorkflow as unknown as Saved|null,true))}>Refresh saved result</button></div>}
-      <article className="dataset-source-card">
+      <div className="dataset-workbench">
+      <div ref={graphRef} className="dataset-graph-container">
+      <DatasetWorkflowGraph nodes={nodes} selected={selectedKey} onSelect={selectNode} onAdd={append}
+        allowAdd={!locked&&definition.stages.length<12} inputCount={preview?.inputCount??(progress?.stageIndex===0?progress.inputCount:undefined)}
+        status={running&&progress?<div className="dataset-graph-progress"><div><strong>{progress.stageName??"Processing"}</strong><span>Step {Math.min(progress.stageIndex+1,progress.stageCount)} / {progress.stageCount}</span></div><progress aria-label={progress.repairPending?"Repair pass in progress":"Current step progress"} value={progress.repairPending?undefined:Math.min(progress.processed,progress.total)} max={Math.max(1,progress.total)}/><small>{progress.processed}/{progress.total} records · {progress.calls} local calls{progress.repairPending? ` · ${progress.repairPending} repairs pending`:""}</small></div>:undefined}/>
+      </div>
+      <aside ref={inspectorRef} id="dataset-stage-inspector" className="dataset-inspector" aria-label="Selected workflow node">
+      <button type="button" className="button subtle dataset-back-to-map" onClick={()=>graphRef.current?.scrollIntoView({block:"start"})}>↑ Back to workflow map</button>
+      {!selected?<article className="dataset-source-card">
         <div><small>INPUT DATASET</small><h3>Project records</h3><p>Collected results from this project, with structured extraction and source metadata where available.</p></div>
         {preview&&<div className="dataset-count"><strong>{preview.inputCount}</strong><span>{preview.analyzedCount} analyzed{preview.truncated?" · preview limited to 2,000":""}</span></div>}
-        <button className="button subtle" disabled={definition.stages.length>=12} onClick={()=>append("project")}>Add processing step</button>
-      </article>
-      {definition.stages.map((s,i)=>{
+        <button className="button primary" disabled={locked||definition.stages.length>=12} onClick={()=>append("project")}>Add processing step</button>
+        <div className="dataset-inspector-connections"><strong>Connected steps</strong>{definition.stages.filter(s=>s.input==="project").map(node=><button type="button" key={node.id} onClick={()=>selectNode(node.id)}>{node.name} →</button>)}</div>
+      </article>:definition.stages.filter(s=>s.id===selectedId).map(s=>{
+        const i=definition.stages.indexOf(s);
         const parent=definition.stages.find(t=>t.id===s.input);
         const result=preview?.stages.find(t=>t.id===s.id);
         const shape=(id:string):Stage|undefined=>{
@@ -166,13 +225,17 @@ export function DatasetWorkflowEditor({api,workspaceId,projectId}:{api:ResultAct
         const parentStages:Stage[]=[];let previous=parent;while(previous){parentStages.push(previous);if(previous.groupBy.length)break;previous=definition.stages.find(t=>t.id===previous!.input);}
         const aiFields=parentStages.flatMap(t=>t.ai?[...t.ai.fields.map(f=>["ai."+t.id+".values."+f.name,t.name+" · "+f.name] as const),["ai."+t.id+".status",t.name+" · status"] as const]:[]);
         const inputChoices=[...choices,...aiFields];
+        const tabOptions=[["setup","Setup"],["rules","Rules"],["ai","AI"],["output","Output"],["results","Results"]] as const;
         return <section key={s.id} className="dataset-step">
-          <div className="dataset-connector"><span aria-hidden="true">↓</span> <span>Receives: <strong>{parent?.name??"Project records"}</strong></span>{result&&<span>{result.inputCount} records</span>}</div>
           <article className="dataset-stage-card" aria-label={s.name}>
-            <div className="dataset-stage-heading"><span className="dataset-stage-index">{i+1}</span><div><label><span>PROCESSING STEP</span><input value={s.name} maxLength={100} onChange={e=>update(s.id,{name:e.target.value})}/></label></div>
-              <button className="button subtle" disabled={!canDelete} title={canDelete?"Remove step":"Remove its downstream steps first"} onClick={()=>edit({...definition,stages:definition.stages.filter(x=>x.id!==s.id)})}>Remove</button></div>
+            <div className="dataset-inspector-heading"><div><small>PROCESSING STEP {i+1}</small><h3>{s.name||"Untitled step"}</h3></div><button type="button" className="button subtle" disabled={locked||definition.stages.length>=12} onClick={()=>append(s.id)}>+ Branch</button></div>
+            <div className="dataset-inspector-connections"><small>Receives from</small><button type="button" onClick={()=>selectNode(s.input)}>{parent?.name??"Project records"} ↗</button>{result&&<small>{result.inputCount} input · {result.outputCount} output</small>}</div>
+            <div className="dataset-inspector-tabs" role="group" aria-label="Stage configuration">{tabOptions.map(([id,label])=><button type="button" key={id} aria-pressed={inspectorTab===id} onClick={()=>setInspectorTab(id)}>{label}</button>)}</div>
+            {inspectorTab!=="results"&&<fieldset className="dataset-config-fields" disabled={locked}>
+            {inspectorTab==="setup"&&<><label><span>Step name</span><input value={s.name} maxLength={100} onChange={e=>update(s.id,{name:e.target.value})}/></label>
             <label><span>Input dataset</span><select value={s.input} onChange={e=>update(s.id,{input:e.target.value})}><option value="project">Project records</option>{definition.stages.slice(0,i).map(t=><option key={t.id} value={t.id}>{t.name} — output</option>)}</select></label>
-            <fieldset><legend>Rules</legend><label><span>Keep records matching</span><select value={s.rules.match} onChange={e=>update(s.id,{rules:{...s.rules,match:e.target.value as "all"|"any"}})}><option value="all">All rules</option><option value="any">Any rule</option></select></label>
+            <button className="button subtle" disabled={!canDelete} title={canDelete?"Remove step":"Remove its downstream steps first"} onClick={()=>{edit({...definition,stages:definition.stages.filter(x=>x.id!==s.id)});selectNode(s.input);}}>Remove step</button></>}
+            {inspectorTab==="rules"&&<fieldset><legend>Rules</legend><label><span>Keep records matching</span><select value={s.rules.match} onChange={e=>update(s.id,{rules:{...s.rules,match:e.target.value as "all"|"any"}})}><option value="all">All rules</option><option value="any">Any rule</option></select></label>
               {s.rules.conditions.map((r,j)=>{
                 const change=(rule:Rule)=>update(s.id,{rules:{...s.rules,conditions:s.rules.conditions.map((x,k)=>k===j?rule:x)}});
                 return <div className="dataset-rule-row" key={j}>
@@ -190,8 +253,8 @@ export function DatasetWorkflowEditor({api,workspaceId,projectId}:{api:ResultAct
               })}
               {!s.rules.conditions.length&&<small>No filter — all input records pass through.</small>}
               <button className="button subtle" disabled={s.rules.conditions.length>=20} onClick={()=>update(s.id,{rules:{...s.rules,conditions:[...s.rules.conditions,{field:inputChoices[0]?.[0]??"title",operator:"exists"}]}})}>+ Add rule</button>
-            </fieldset>
-            <fieldset><legend>AI processing</legend>
+            </fieldset>}
+            {inspectorTab==="ai"&&<fieldset><legend>AI processing</legend>
               <label className="checkbox-row"><input type="checkbox" checked={Boolean(s.ai)} onChange={e=>{if(e.target.checked)update(s.id,{ai:{model:"qwen3:14b",instruction:"Describe the relevant information in each input record.",inputFields:[inputChoices.find(([field])=>field==="text")?.[0]??inputChoices[0]?.[0]??"summary"],batchSize:5,fields:[{name:"result",type:"text"}]},groupBy:[]});else {const {ai:_,...rest}=s;edit({...definition,stages:definition.stages.map(t=>t.id===s.id?rest:t)});}}}/>Use a local AI model to enrich each matching record</label>
               {s.ai&&(()=>{const ai=s.ai;const set=(change:Partial<AI>)=>update(s.id,{ai:{...ai,...change}});return <>
                 <label><span>Local model</span><select value={ai.model} onChange={e=>set({model:e.target.value as AI["model"]})}><option value="qwen3:14b">Qwen 3 14B</option><option value="llama3.1:8b">Llama 3.1 8B</option><option value="deepseek-r1:14b">DeepSeek R1 14B</option></select></label>
@@ -208,25 +271,30 @@ export function DatasetWorkflowEditor({api,workspaceId,projectId}:{api:ResultAct
                   <button className="button subtle" disabled={ai.fields.length===1} onClick={()=>set({fields:ai.fields.filter((_,k)=>k!==j)})}>Remove</button></div>;})}
                 <button className="button subtle" disabled={ai.fields.length>=6} onClick={()=>set({fields:[...ai.fields,{name:"field-"+(ai.fields.length+1),type:"text"}]})}>+ Output field</button>
               </>;})()}
-            </fieldset>
-            <fieldset disabled={Boolean(s.ai)}><legend>Shape the output</legend><p className="dataset-workflow-note">{s.groupBy.length?"Group matching records and calculate the number of records in each group. The next step can filter those counts.":"Keep individual matching records, or aggregate by fields."}</p>
+            </fieldset>}
+            {inspectorTab==="output"&&<><fieldset disabled={Boolean(s.ai)}><legend>Shape the output</legend><p className="dataset-workflow-note">{s.groupBy.length?"Group matching records and calculate the number of records in each group. The next step can filter those counts.":"Keep individual matching records, or aggregate by fields."}</p>
               {s.groupBy.map((g,j)=><div key={j} className="dataset-group-row"><Field label="Group by" id={s.id+"-group-"+j} options={inputChoices} value={g.field} onChange={field=>update(s.id,{groupBy:s.groupBy.map((x,k)=>k===j?{...x,field}:x)})}/><label><span>Output field name</span><input value={g.as} onChange={e=>update(s.id,{groupBy:s.groupBy.map((x,k)=>k===j?{...x,as:e.target.value}:x)})}/></label><button className="button subtle" onClick={()=>update(s.id,{groupBy:s.groupBy.filter((_,k)=>k!==j)})}>Remove</button></div>)}
               <button className="button subtle" disabled={s.groupBy.length>=5} onClick={()=>update(s.id,{groupBy:[...s.groupBy,{field:inputChoices[0]?.[0]??"source",as:"field-"+(s.groupBy.length+1)}]})}>+ Group by field</button>
             </fieldset>
-            <div className="dataset-output-card"><div><small>OUTPUT DATASET</small><strong>{result?`${result.outputCount} ${s.groupBy.length?"groups":"records"}`:"Run preview to see results"}</strong>{result&&<span>{result.matchedCount} of {result.inputCount} input records matched</span>}</div>
-              <button className="button primary" disabled={definition.stages.length>=12} onClick={()=>append(s.id)}>Continue with this output ↓</button></div>
             <fieldset><legend>Also use these results (preview only)</legend><div className="dataset-output-actions">{(Object.keys(outputLabels) as Output[]).map(action=><label className="checkbox-row" key={action}><input type="checkbox" checked={s.outputs.includes(action)} onChange={e=>update(s.id,{outputs:e.target.checked?[...s.outputs,action]:s.outputs.filter(x=>x!==action)})}/><span>{outputLabels[action]}</span></label>)}</div>
-              {definition.stages.some(t=>t.input===s.id)&&<small>Output also flows to: {definition.stages.filter(t=>t.input===s.id).map(t=>t.name).join(", ")}.</small>}
-            </fieldset>
+            </fieldset></>}
+            </fieldset>}
+            {inspectorTab==="results"&&<div className="dataset-results-panel">
+            {result?<div className="dataset-result-metrics"><div><small>Input</small><strong>{result.inputCount}</strong></div><div><small>Matched</small><strong>{result.matchedCount}</strong></div><div><small>Output</small><strong>{result.outputCount}</strong></div></div>:running?<p role="status">{progress?.stageIndex===i?`Processing ${progress.processed} of ${progress.total} records.`:"Results will be available when the workflow finishes."}</p>:<p>No results yet. Save and run this workflow to inspect its output.</p>}
             {result&&result.aiSucceeded!==undefined&&<p>{result.aiSucceeded} successful AI records · {result.aiFailed??0} failed · {result.model}</p>}
             {!dirty&&saved?.run_status==="succeeded"&&<button className="button subtle" disabled={Boolean(busy)} onClick={()=>void inspect(s.id,0)}>Inspect saved stage results</button>}
-            {inspection?.stageId===s.id&&<div><p>{inspection.total} records · Showing {inspection.offset+1}–{Math.min(inspection.offset+10,inspection.total)}</p><pre className="dataset-sample">{JSON.stringify(inspection.records,null,2)}</pre>
+            {inspection?.stageId===s.id&&<div><p>{inspection.total} records · Showing {inspection.total?inspection.offset+1:0}–{Math.min(inspection.offset+10,inspection.total)}</p><DatasetResultRecords records={inspection.records} stageNames={stageNames}/>
               <button className="button subtle" disabled={inspection.offset===0||Boolean(busy)} onClick={()=>void inspect(s.id,Math.max(0,inspection.offset-10))}>Previous</button>
               <button className="button subtle" disabled={inspection.offset+10>=inspection.total||Boolean(busy)} onClick={()=>void inspect(s.id,inspection.offset+10)}>Next</button></div>}
-            {result?.sample.length? <details><summary>Inspect sample output · {result.sample.length} records</summary><pre className="dataset-sample">{JSON.stringify(result.sample,null,2)}</pre></details>:null}
+            {result?.sample.length? <details><summary>Inspect sample output · {result.sample.length} records</summary><DatasetResultRecords records={result.sample} stageNames={stageNames}/></details>:null}
+            </div>}
+            <div className="dataset-inspector-connections"><strong>Output goes to</strong>{definition.stages.filter(t=>t.input===s.id).map(t=><button type="button" key={t.id} onClick={()=>selectNode(t.id)}>{t.name} →</button>)}{!definition.stages.some(t=>t.input===s.id)&&<small>No connected steps</small>}</div>
+            <button className="button primary" disabled={locked||definition.stages.length>=12} onClick={()=>append(s.id)}>Continue with this output ↓</button>
           </article>
         </section>;
       })}
+      </aside>
+      </div>
     </>}
   </div>;
 }
