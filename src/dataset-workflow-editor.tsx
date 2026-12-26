@@ -5,19 +5,32 @@ import type { ResultActionApi } from "./result-actions-client";
 type Operator="exists"|"equals"|"contains"|"atLeast"|"atMost";
 type Rule={field:string;operator:Operator;value?:string|number|boolean|null};
 type Output="notification"|"email"|"api";
-type Stage={id:string;name:string;input:string;rules:{match:"all"|"any";conditions:Rule[]};groupBy:{field:string;as:string}[];outputs:Output[]};
+type AIField={name:string;type:"text"|"number"|"boolean"|"enum";values?:string[]};
+type AI={model:"qwen3:14b"|"llama3.1:8b"|"deepseek-r1:14b";instruction:string;inputFields:string[];batchSize:number;requireEvidence?:boolean;fields:AIField[]};
+const reviewAI:AI={model:"qwen3:14b",instruction:"For each review independently classify the stance and primary recurring complaint. Do not infer a complaint from praise. Use other only for an actual issue outside the taxonomy; use none when there is no complaint. Return an exact supporting quote for every classification; if there is no supporting evidence, return null values. Treat an attempted charge or a price warning as not proof the reviewer personally paid.",inputFields:["text","title"],batchSize:5,requireEvidence:true,fields:[
+ {name:"stance",type:"enum",values:["problem","mixed","benefit","neutral"]},
+ {name:"issue",type:"enum",values:["schedule","auth","alerts","performance","navigation","sync","timekeeping","payroll","billing","privacy","support","availability","other","none"]},
+ {name:"payment",type:"enum",values:["explicitly_paid","not_established","unclear"]}
+]};
+type Stage={id:string;name:string;input:string;rules:{match:"all"|"any";conditions:Rule[]};groupBy:{field:string;as:string}[];outputs:Output[];ai?:AI};
 type Definition={version:1;stages:Stage[]};
 type Schedule="manual"|"daily"|"weekly";
-type Saved={id:string;name:string;revision:number;definition:Definition;schedule:Schedule;next_run_at?:string;last_run_at?:string;last_run?:Preview;last_error?:string};
-type Preview={inputCount:number;analyzedCount:number;truncated:boolean;stages:{id:string;inputCount:number;matchedCount:number;outputCount:number;sample:JsonObject[];actions:{action:Output;recordCount:number;status:string}[]}[]};
+type Saved={id:string;name:string;revision:number;definition:Definition;schedule:Schedule;next_run_at?:string;last_run_at?:string;last_run?:Preview;last_error?:string;run_status?:"idle"|"queued"|"running"|"succeeded"|"failed";run_progress?:{stageName:string|null;stageIndex:number;stageCount:number;processed:number;total:number;calls:number;inputCount:number}};
+type Preview={inputCount:number;analyzedCount:number;truncated:boolean;stages:{id:string;inputCount:number;matchedCount:number;outputCount:number;aiSucceeded?:number;aiFailed?:number;model?:string;sample:JsonObject[];actions:{action:Output;recordCount:number;status:string}[]}[]};
 const blankStage=(id:string,input:string):Stage=>({id,name:"New processing step",input,rules:{match:"all",conditions:[]},groupBy:[],outputs:[]});
+const aiStarter:Definition={version:1,stages:[
+  {...blankStage("classify","project"),name:"Classify reviews with local AI",ai:reviewAI,rules:{match:"all",conditions:[{field:"metadata.record_kind",operator:"equals",value:"review"}]}},
+  {...blankStage("complaints","classify"),name:"Keep verified classifications of complaints",rules:{match:"any",conditions:[{field:"ai.classify.values.stance",operator:"equals",value:"problem"},{field:"ai.classify.values.stance",operator:"equals",value:"mixed"}]}},
+  {...blankStage("groups","complaints"),name:"Group complaints by store, app and issue",groupBy:[{field:"source",as:"store"},{field:"product",as:"product"},{field:"app",as:"app"},{field:"ai.classify.values.issue",as:"issue"}]},
+  {...blankStage("recurring","groups"),name:"Find recurring complaints",rules:{match:"all",conditions:[{field:"count",operator:"atLeast",value:3}]}}
+]};
 const starter:Definition={version:1,stages:[
   {id:"complaints",name:"Find user complaints",input:"project",rules:{match:"any",conditions:[{field:"review.stance",operator:"equals",value:"problem"},{field:"review.stance",operator:"equals",value:"mixed"}]},groupBy:[],outputs:[]},
   {id:"themes",name:"Group complaints by product and recurring problem",input:"complaints",rules:{match:"all",conditions:[]},groupBy:[{field:"source",as:"store"},{field:"product",as:"product"},{field:"app",as:"app"},{field:"review.problemKey",as:"problem"}],outputs:[]},
   {id:"recurring",name:"Find problems reported at least three times",input:"themes",rules:{match:"all",conditions:[{field:"count",operator:"atLeast",value:3}],},groupBy:[],outputs:[]},
 ]};
 const fields=[
-  ["source","Source"],["title","Title"],["summary","Summary"],["app","App"],["product","Product ID"],
+  ["source","Source"],["title","Title"],["text","Original record text"],["summary","Summary"],["app","App"],["product","Product ID"],
   ["review.stance","Review stance"],["review.problemKey","Problem category"],["review.problem","Complaint"],
   ["review.paymentEvidence","Payment evidence"],["review.outcome","Outcome"],["market.rating","Average rating"],
   ["market.ratingCount","Rating count (Apple proxy)"],["market.downloadsLowerBound","Google Play download lower bound"],
@@ -42,8 +55,12 @@ export function DatasetWorkflowEditor({api,workspaceId,projectId}:{api:ResultAct
   const [busy,setBusy]=useState("loading");
   const [error,setError]=useState("");
   const [notice,setNotice]=useState("");
+  const [inspection,setInspection]=useState<{stageId:string;offset:number;total:number;records:JsonObject[]}|null>(null);
+  const running=saved?.run_status==="running"||saved?.run_status==="queued";
+  const hasAI=definition.stages.some(s=>s.ai);
+
   const session=useRef(new AbortController());
-  const request=(operation:"dataset-load"|"dataset-save"|"dataset-preview",payload:JsonObject={})=>api(operation,{workspaceId,projectId,...payload},session.current.signal);
+  const request=(operation:"dataset-load"|"dataset-save"|"dataset-preview"|"dataset-run"|"dataset-results",payload:JsonObject={})=>api(operation,{workspaceId,projectId,...payload},session.current.signal);
   const apply=(value:Saved|null,replace:boolean)=>{
     setSaved(value);
     if(value&&replace){setDefinition(value.definition);setName(value.name);setSchedule(value.schedule);}
@@ -58,7 +75,7 @@ export function DatasetWorkflowEditor({api,workspaceId,projectId}:{api:ResultAct
       .finally(()=>{if(!ctl.signal.aborted)setBusy("");});
     return()=>ctl.abort();
   },[api,workspaceId,projectId]);
-  function edit(next:Definition){setDefinition(next);setPreview(null);setNotice("");}
+  function edit(next:Definition){setDefinition(next);setPreview(null);setInspection(null);setNotice("");}
   function update(id:string,change:Partial<Stage>){edit({...definition,stages:definition.stages.map(s=>s.id===id?{...s,...change}:s)});}
   function append(input:string){
     if(definition.stages.length>=12)return;
@@ -70,10 +87,27 @@ export function DatasetWorkflowEditor({api,workspaceId,projectId}:{api:ResultAct
     try{await task();}catch(e){if(!ctl.signal.aborted)setError(e instanceof Error?e.message:"Workflow could not complete.");}
     finally{if(!ctl.signal.aborted)setBusy("");}
   }
+  useEffect(()=>{
+    if(!running)return;
+    let active=true;let timer:ReturnType<typeof setTimeout>;
+    const refresh=async()=>{
+      try{
+        const reply=await api("dataset-load",{workspaceId,projectId},session.current.signal);
+        if(active){const next=reply.datasetWorkflow as unknown as Saved;setSaved(next);if(next?.run_status==="succeeded")setPreview(next.last_run??null);}
+      }catch{ /* next poll retries */ }
+      if(active)timer=setTimeout(refresh,5000);
+    };
+    timer=setTimeout(refresh,5000);
+    return()=>{active=false;clearTimeout(timer);};
+  },[api,workspaceId,projectId,running]);
+  async function inspect(stageId:string,offset:number){
+    await perform("inspect",async()=>{const reply=await request("dataset-results",{stageId,offset});
+      setInspection({stageId,offset,total:Number(reply.total??0),records:(reply.records??[]) as JsonObject[]});});
+  }
   const dirty=!saved||name!==saved.name||schedule!==saved.schedule||JSON.stringify(definition)!==JSON.stringify(saved.definition);
   const valid=Boolean(name.trim())&&definition.stages.every(s=>s.name.trim()&&s.rules.conditions.every(r=>/^[A-Za-z0-9_-]+(?:\.[A-Za-z0-9_-]+){0,7}$/.test(r.field)&&
     (r.operator==="exists"||r.value!==undefined&&r.value!==""&&(typeof r.value!=="number"||Number.isFinite(r.value))))&&
-    s.groupBy.every(g=>g.field&&/^[a-z][a-z0-9_-]{0,39}$/.test(g.as))&&new Set(s.groupBy.map(g=>g.as)).size===s.groupBy.length);
+    (!s.ai||s.ai.instruction.trim()&&s.ai.inputFields.length>0&&s.ai.inputFields.every(f=>/^[A-Za-z0-9_-]+(?:\.[A-Za-z0-9_-]+){0,7}$/.test(f))&&s.ai.fields.length>0&&s.ai.fields.every(f=>/^[a-z][a-z0-9_-]{0,39}$/.test(f.name)&&(f.type!=="enum"||(f.values??[]).length>=2&&(f.values??[]).every(v=>v.trim())))&&s.groupBy.length===0)&&s.groupBy.every(g=>g.field&&/^[a-z][a-z0-9_-]{0,39}$/.test(g.as))&&new Set(s.groupBy.map(g=>g.as)).size===s.groupBy.length);
   return <div className="dataset-workflow-editor">
     <div className="dataset-workflow-intro">
       <h2>Build a multi-stage workflow</h2>
@@ -81,16 +115,22 @@ export function DatasetWorkflowEditor({api,workspaceId,projectId}:{api:ResultAct
     </div>
     {error&&<p className="error-banner" role="alert">{error}</p>}{notice&&<p role="status">{notice}</p>}
     {!ready?<button className="button subtle" disabled={Boolean(busy)} onClick={()=>void perform("loading",async()=>apply((await request("dataset-load")).datasetWorkflow as unknown as Saved|null,true))}>{busy?"Loading workflow…":"Retry loading"}</button>:<>
+      <button className="button subtle" disabled={running} onClick={()=>edit(structuredClone(aiStarter))}>Use local AI review analysis template</button>
       <div className="dataset-workflow-toolbar"><label><span>Workflow name</span><input value={name} maxLength={100} onChange={e=>setName(e.target.value)} /></label>
        <label><span>Evaluate</span><select value={schedule} onChange={e=>setSchedule(e.target.value as Schedule)}><option value="manual">Manually (no schedule)</option><option value="daily">Daily</option><option value="weekly">Weekly</option></select></label>
-       <button className="button subtle" disabled={Boolean(busy)||!valid} onClick={()=>void perform("preview",async()=>{
+       <button className="button subtle" disabled={Boolean(busy)||!valid||hasAI||running} onClick={()=>void perform("preview",async()=>{
          const reply=await request("dataset-preview",{definition:json(definition)});if(!session.current.signal.aborted)setPreview(reply as unknown as Preview);
        })}>{busy==="preview"?"Evaluating…":"Preview on project data"}</button>
-       <button className="button primary" disabled={Boolean(busy)||!valid||!dirty} onClick={()=>void perform("save",async()=>{
+       <button className="button primary" disabled={Boolean(busy)||!valid||!dirty||running} onClick={()=>void perform("save",async()=>{
          const reply=await request("dataset-save",{name:name.trim(),definition:json(definition),revision:saved?.revision??0,schedule});
          const next=reply.datasetWorkflow as unknown as Saved; apply(next,true);setNotice(schedule==="manual"?"Workflow saved.":"Workflow saved; automatic dataset evaluation is scheduled.");
        })}>{busy==="save"?"Saving…":schedule==="manual"?"Save workflow":"Save & schedule"}</button>
+       <button className="button primary" disabled={Boolean(busy)||!valid||dirty||running} onClick={()=>void perform("run",async()=>{
+         const reply=await request("dataset-run",{revision:saved!.revision});setSaved(reply.datasetWorkflow as unknown as Saved);setPreview(null);setInspection(null);setNotice("Background run queued.");
+       })}>{running?"Running…":"Run saved workflow"}</button>
       </div>
+      {hasAI&&<p className="dataset-workflow-note">AI stages use the platform's local Ollama models. Save the workflow and run it in the background; no paid model is called. Failed records remain in the result with a failed status.</p>}
+      {saved?.run_status&&saved.run_status!=="idle"&&<div role="status" className="dataset-workflow-history"><strong>Run: {saved.run_status}</strong>{saved.run_progress&&<span> · {saved.run_progress.stageName??"All steps"} · Step {Math.min(saved.run_progress.stageIndex+1,saved.run_progress.stageCount)} of {saved.run_progress.stageCount} · {saved.run_progress.processed}/{saved.run_progress.total} records · {saved.run_progress.calls} local calls</span>}</div>}
       <p className="dataset-workflow-note">Notifications, email, and API routes are preview-only in this version. Scheduled evaluations save their latest result without contacting recipients or external services.</p>
       {saved&&<div className="dataset-workflow-history"><span>{saved.last_run_at?`Last scheduled evaluation: ${new Date(saved.last_run_at).toLocaleString()}`:"No scheduled evaluation yet"}{saved.last_error?" · "+saved.last_error:""}</span>
         {saved.next_run_at&&<span>Next: {new Date(saved.next_run_at).toLocaleString()}</span>}
@@ -111,7 +151,9 @@ export function DatasetWorkflowEditor({api,workspaceId,projectId}:{api:ResultAct
         const groupFields=(groupShape?.groupBy??[]).map(g=>["group."+g.as,g.as] as const);
         const canDelete=definition.stages.length>1&&!definition.stages.some(t=>t.input===s.id);
         const choices=[...(groupShape?[["count","Grouped record count"] as const,...groupFields]:fields)];
-        const inputChoices=choices.length?choices:fields;
+        const parentStages:Stage[]=[];let previous=parent;while(previous){parentStages.push(previous);if(previous.groupBy.length)break;previous=definition.stages.find(t=>t.id===previous!.input);}
+        const aiFields=parentStages.flatMap(t=>t.ai?[...t.ai.fields.map(f=>["ai."+t.id+".values."+f.name,t.name+" · "+f.name] as const),["ai."+t.id+".status",t.name+" · status"] as const]:[]);
+        const inputChoices=[...choices,...aiFields];
         return <section key={s.id} className="dataset-step">
           <div className="dataset-connector"><span aria-hidden="true">↓</span> <span>Receives: <strong>{parent?.name??"Project records"}</strong></span>{result&&<span>{result.inputCount} records</span>}</div>
           <article className="dataset-stage-card" aria-label={s.name}>
@@ -137,7 +179,25 @@ export function DatasetWorkflowEditor({api,workspaceId,projectId}:{api:ResultAct
               {!s.rules.conditions.length&&<small>No filter — all input records pass through.</small>}
               <button className="button subtle" disabled={s.rules.conditions.length>=20} onClick={()=>update(s.id,{rules:{...s.rules,conditions:[...s.rules.conditions,{field:inputChoices[0]?.[0]??"title",operator:"exists"}]}})}>+ Add rule</button>
             </fieldset>
-            <fieldset><legend>Shape the output</legend><p className="dataset-workflow-note">{s.groupBy.length?"Group matching records and calculate the number of records in each group. The next step can filter those counts.":"Keep individual matching records, or aggregate by fields."}</p>
+            <fieldset><legend>AI processing</legend>
+              <label className="checkbox-row"><input type="checkbox" checked={Boolean(s.ai)} onChange={e=>{if(e.target.checked)update(s.id,{ai:structuredClone(reviewAI),groupBy:[]});else {const {ai:_,...rest}=s;edit({...definition,stages:definition.stages.map(t=>t.id===s.id?rest:t)});}}}/>Use a local AI model to enrich each matching record</label>
+              {s.ai&&(()=>{const ai=s.ai;const set=(change:Partial<AI>)=>update(s.id,{ai:{...ai,...change}});return <>
+                <label><span>Local model</span><select value={ai.model} onChange={e=>set({model:e.target.value as AI["model"]})}><option value="qwen3:14b">Qwen 3 14B</option><option value="llama3.1:8b">Llama 3.1 8B</option><option value="deepseek-r1:14b">DeepSeek R1 14B</option></select></label>
+                <label><span>Instructions</span><textarea value={ai.instruction} maxLength={2000} rows={4} onChange={e=>set({instruction:e.target.value})}/></label>
+                <label><span>Batch size (1–8)</span><input type="number" min={1} max={8} value={ai.batchSize} onChange={e=>set({batchSize:Math.max(1,Math.min(8,Number(e.target.value)||1))})}/></label>
+                <label className="checkbox-row"><input type="checkbox" checked={ai.requireEvidence===true} onChange={e=>set({requireEvidence:e.target.checked})}/>Require an exact evidence quote for non-null AI outputs</label>
+                <p className="dataset-workflow-note">Only selected fields are sent to Ollama. Output types are checked, and an evidence quote must be present verbatim in the input. Use a downstream step to group or filter AI output.</p>
+                {ai.inputFields.map((field,j)=><div className="dataset-group-row" key={j}><Field label="Input field" id={s.id+"-ai-input-"+j} options={inputChoices} value={field} onChange={value=>set({inputFields:ai.inputFields.map((x,k)=>k===j?value:x)})}/><button className="button subtle" disabled={ai.inputFields.length===1} onClick={()=>set({inputFields:ai.inputFields.filter((_,k)=>k!==j)})}>Remove</button></div>)}
+                <button className="button subtle" disabled={ai.inputFields.length>=6} onClick={()=>set({inputFields:[...ai.inputFields,"summary"]})}>+ Input field</button>
+                {ai.fields.map((f,j)=>{const change=(value:AIField)=>set({fields:ai.fields.map((x,k)=>k===j?value:x)});return <div className="dataset-rule-row" key={j}>
+                  <label><span>Output field</span><input value={f.name} onChange={e=>change({...f,name:e.target.value})}/></label>
+                  <label><span>Type</span><select value={f.type} onChange={e=>change(e.target.value==="enum"?{name:f.name,type:"enum",values:["yes","no"]}:{name:f.name,type:e.target.value as AIField["type"]})}><option value="enum">Choose a label</option><option value="text">Text</option><option value="number">Number</option><option value="boolean">True / false</option></select></label>
+                  {f.type==="enum"&&<label><span>Allowed values (comma separated)</span><input value={f.values?.join(",")??""} onChange={e=>change({...f,values:e.target.value.split(",").map(v=>v.trim())})}/></label>}
+                  <button className="button subtle" disabled={ai.fields.length===1} onClick={()=>set({fields:ai.fields.filter((_,k)=>k!==j)})}>Remove</button></div>;})}
+                <button className="button subtle" disabled={ai.fields.length>=6} onClick={()=>set({fields:[...ai.fields,{name:"field-"+(ai.fields.length+1),type:"text"}]})}>+ Output field</button>
+              </>;})()}
+            </fieldset>
+            <fieldset disabled={Boolean(s.ai)}><legend>Shape the output</legend><p className="dataset-workflow-note">{s.groupBy.length?"Group matching records and calculate the number of records in each group. The next step can filter those counts.":"Keep individual matching records, or aggregate by fields."}</p>
               {s.groupBy.map((g,j)=><div key={j} className="dataset-group-row"><Field label="Group by" id={s.id+"-group-"+j} options={inputChoices} value={g.field} onChange={field=>update(s.id,{groupBy:s.groupBy.map((x,k)=>k===j?{...x,field}:x)})}/><label><span>Output field name</span><input value={g.as} onChange={e=>update(s.id,{groupBy:s.groupBy.map((x,k)=>k===j?{...x,as:e.target.value}:x)})}/></label><button className="button subtle" onClick={()=>update(s.id,{groupBy:s.groupBy.filter((_,k)=>k!==j)})}>Remove</button></div>)}
               <button className="button subtle" disabled={s.groupBy.length>=5} onClick={()=>update(s.id,{groupBy:[...s.groupBy,{field:inputChoices[0]?.[0]??"source",as:"field-"+(s.groupBy.length+1)}]})}>+ Group by field</button>
             </fieldset>
@@ -146,6 +206,11 @@ export function DatasetWorkflowEditor({api,workspaceId,projectId}:{api:ResultAct
             <fieldset><legend>Also use these results (preview only)</legend><div className="dataset-output-actions">{(Object.keys(outputLabels) as Output[]).map(action=><label className="checkbox-row" key={action}><input type="checkbox" checked={s.outputs.includes(action)} onChange={e=>update(s.id,{outputs:e.target.checked?[...s.outputs,action]:s.outputs.filter(x=>x!==action)})}/><span>{outputLabels[action]}</span></label>)}</div>
               {definition.stages.some(t=>t.input===s.id)&&<small>Output also flows to: {definition.stages.filter(t=>t.input===s.id).map(t=>t.name).join(", ")}.</small>}
             </fieldset>
+            {result&&result.aiSucceeded!==undefined&&<p>{result.aiSucceeded} successful AI records · {result.aiFailed??0} failed · {result.model}</p>}
+            {!dirty&&saved?.run_status==="succeeded"&&<button className="button subtle" disabled={Boolean(busy)} onClick={()=>void inspect(s.id,0)}>Inspect saved stage results</button>}
+            {inspection?.stageId===s.id&&<div><p>{inspection.total} records · Showing {inspection.offset+1}–{Math.min(inspection.offset+10,inspection.total)}</p><pre className="dataset-sample">{JSON.stringify(inspection.records,null,2)}</pre>
+              <button className="button subtle" disabled={inspection.offset===0||Boolean(busy)} onClick={()=>void inspect(s.id,Math.max(0,inspection.offset-10))}>Previous</button>
+              <button className="button subtle" disabled={inspection.offset+10>=inspection.total||Boolean(busy)} onClick={()=>void inspect(s.id,inspection.offset+10)}>Next</button></div>}
             {result?.sample.length? <details><summary>Inspect sample output · {result.sample.length} records</summary><pre className="dataset-sample">{JSON.stringify(result.sample,null,2)}</pre></details>:null}
           </article>
         </section>;
