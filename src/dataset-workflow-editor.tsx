@@ -7,11 +7,13 @@ type Rule={field:string;operator:Operator;value?:string|number|boolean|null};
 type Output="notification"|"email"|"api";
 type AIField={name:string;type:"text"|"number"|"boolean"|"enum";values?:string[]};
 type AI={model:"qwen3:14b"|"llama3.1:8b"|"deepseek-r1:14b";instruction:string;inputFields:string[];batchSize:number;requireEvidence?:boolean;fields:AIField[]};
-const reviewAI:AI={model:"qwen3:14b",instruction:"For each review independently classify the stance and primary recurring complaint. Do not infer a complaint from praise. Use other only for an actual issue outside the taxonomy; use none when there is no complaint. Return an exact supporting quote for every classification; if there is no supporting evidence, return null values. Treat an attempted charge or a price warning as not proof the reviewer personally paid.",inputFields:["text","title"],batchSize:5,requireEvidence:true,fields:[
+const reviewAI:AI={model:"qwen3:14b",instruction:"For each review independently classify the stance and primary recurring complaint. Do not infer a complaint from praise. Use other only for an actual issue outside the taxonomy; use none when there is no complaint. Return an exact supporting quote for every classification; if there is no supporting evidence, return null values.",inputFields:["text","title"],batchSize:5,requireEvidence:true,fields:[
  {name:"stance",type:"enum",values:["problem","mixed","benefit","neutral"]},
- {name:"issue",type:"enum",values:["schedule","auth","alerts","performance","navigation","sync","timekeeping","payroll","billing","privacy","support","availability","other","none"]},
- {name:"payment",type:"enum",values:["explicitly_paid","not_established","unclear"]}
+ {name:"issue",type:"enum",values:["schedule","auth","alerts","performance","navigation","sync","timekeeping","payroll","billing","privacy","support","availability","other","none"]}
 ]};
+const paymentAI:AI={model:"qwen3:14b",batchSize:5,requireEvidence:true,inputFields:["text","title"],
+ instruction:"Independently verify whether the reviewer explicitly says they personally paid for the software or subscription. Do not classify price complaints, generic paid products, sales calls, asking users to pay, future or attempted billing, or automatic subscription enrollment as completed personal payment. Use explicitly_paid only for clear first-person completed payment or paid-user status. Otherwise use not_established or unclear. Quote the exact words that support your conclusion. If evidence is not available, output null.",
+ fields:[{name:"payment",type:"enum",values:["explicitly_paid","not_established","unclear"]}]};
 type Stage={id:string;name:string;input:string;rules:{match:"all"|"any";conditions:Rule[]};groupBy:{field:string;as:string}[];outputs:Output[];ai?:AI};
 type Definition={version:1;stages:Stage[]};
 type Schedule="manual"|"daily"|"weekly";
@@ -20,6 +22,8 @@ type Preview={inputCount:number;analyzedCount:number;truncated:boolean;stages:{i
 const blankStage=(id:string,input:string):Stage=>({id,name:"New processing step",input,rules:{match:"all",conditions:[]},groupBy:[],outputs:[]});
 const aiStarter:Definition={version:1,stages:[
   {...blankStage("classify","project"),name:"Classify reviews with local AI",ai:reviewAI,rules:{match:"all",conditions:[{field:"metadata.record_kind",operator:"equals",value:"review"}]}},
+  {...blankStage("payment","classify"),name:"Independently verify firsthand payment",ai:paymentAI},
+  {...blankStage("paid","payment"),name:"Keep explicit payment evidence",rules:{match:"all",conditions:[{field:"ai.payment.values.payment",operator:"equals",value:"explicitly_paid"}]}},
   {...blankStage("complaints","classify"),name:"Keep verified classifications of complaints",rules:{match:"any",conditions:[{field:"ai.classify.values.stance",operator:"equals",value:"problem"},{field:"ai.classify.values.stance",operator:"equals",value:"mixed"}]}},
   {...blankStage("groups","complaints"),name:"Group complaints by store, app and issue",groupBy:[{field:"source",as:"store"},{field:"product",as:"product"},{field:"app",as:"app"},{field:"ai.classify.values.issue",as:"issue"}]},
   {...blankStage("recurring","groups"),name:"Find recurring complaints",rules:{match:"all",conditions:[{field:"count",operator:"atLeast",value:3}]}}
@@ -130,9 +134,9 @@ export function DatasetWorkflowEditor({api,workspaceId,projectId}:{api:ResultAct
        })}>{running?"Running…":"Run saved workflow"}</button>
       </div>
       {hasAI&&<p className="dataset-workflow-note">AI stages use the platform's local Ollama models. Save the workflow and run it in the background; no paid model is called. Failed records remain in the result with a failed status.</p>}
-      {saved?.run_status&&saved.run_status!=="idle"&&<div role="status" className="dataset-workflow-history"><strong>Run: {saved.run_status}</strong>{saved.run_progress&&<span> · {saved.run_progress.stageName??"All steps"} · Step {Math.min(saved.run_progress.stageIndex+1,saved.run_progress.stageCount)} of {saved.run_progress.stageCount} · {saved.run_progress.processed}/{saved.run_progress.total} records · {saved.run_progress.calls} local calls</span>}</div>}
+      {saved?.run_status&&saved.run_status!=="idle"&&<div role="status" className="dataset-workflow-history"><strong>Run: {saved.run_status==="succeeded"?(saved.last_run?.stages.some(s=>(s.aiFailed??0)>0)?"completed with AI failures":"completed"):saved.run_status}</strong>{saved.run_progress&&<span> · {saved.run_progress.stageName??"All steps"} · Step {Math.min(saved.run_progress.stageIndex+1,saved.run_progress.stageCount)} of {saved.run_progress.stageCount} · {saved.run_progress.processed}/{saved.run_progress.total} records · {saved.run_progress.calls} local calls</span>}</div>}
       <p className="dataset-workflow-note">Notifications, email, and API routes are preview-only in this version. Scheduled evaluations save their latest result without contacting recipients or external services.</p>
-      {saved&&<div className="dataset-workflow-history"><span>{saved.last_run_at?`Last scheduled evaluation: ${new Date(saved.last_run_at).toLocaleString()}`:"No scheduled evaluation yet"}{saved.last_error?" · "+saved.last_error:""}</span>
+      {saved&&<div className="dataset-workflow-history"><span>{saved.last_run_at?`Last completed evaluation: ${new Date(saved.last_run_at).toLocaleString()}`:"No completed evaluation yet"}{saved.last_error?" · "+saved.last_error:""}</span>
         {saved.next_run_at&&<span>Next: {new Date(saved.next_run_at).toLocaleString()}</span>}
         <button className="button subtle" disabled={Boolean(busy)||dirty} onClick={()=>void perform("refresh",async()=>apply((await request("dataset-load")).datasetWorkflow as unknown as Saved|null,true))}>Refresh saved result</button></div>}
       <article className="dataset-source-card">
@@ -180,7 +184,7 @@ export function DatasetWorkflowEditor({api,workspaceId,projectId}:{api:ResultAct
               <button className="button subtle" disabled={s.rules.conditions.length>=20} onClick={()=>update(s.id,{rules:{...s.rules,conditions:[...s.rules.conditions,{field:inputChoices[0]?.[0]??"title",operator:"exists"}]}})}>+ Add rule</button>
             </fieldset>
             <fieldset><legend>AI processing</legend>
-              <label className="checkbox-row"><input type="checkbox" checked={Boolean(s.ai)} onChange={e=>{if(e.target.checked)update(s.id,{ai:structuredClone(reviewAI),groupBy:[]});else {const {ai:_,...rest}=s;edit({...definition,stages:definition.stages.map(t=>t.id===s.id?rest:t)});}}}/>Use a local AI model to enrich each matching record</label>
+              <label className="checkbox-row"><input type="checkbox" checked={Boolean(s.ai)} onChange={e=>{if(e.target.checked)update(s.id,{ai:{model:"qwen3:14b",instruction:"Describe the relevant information in each input record.",inputFields:[inputChoices.find(([field])=>field==="text")?.[0]??inputChoices[0]?.[0]??"summary"],batchSize:5,fields:[{name:"result",type:"text"}]},groupBy:[]});else {const {ai:_,...rest}=s;edit({...definition,stages:definition.stages.map(t=>t.id===s.id?rest:t)});}}}/>Use a local AI model to enrich each matching record</label>
               {s.ai&&(()=>{const ai=s.ai;const set=(change:Partial<AI>)=>update(s.id,{ai:{...ai,...change}});return <>
                 <label><span>Local model</span><select value={ai.model} onChange={e=>set({model:e.target.value as AI["model"]})}><option value="qwen3:14b">Qwen 3 14B</option><option value="llama3.1:8b">Llama 3.1 8B</option><option value="deepseek-r1:14b">DeepSeek R1 14B</option></select></label>
                 <label><span>Instructions</span><textarea value={ai.instruction} maxLength={2000} rows={4} onChange={e=>set({instruction:e.target.value})}/></label>
