@@ -27,7 +27,7 @@ function aiFailureLabel(code:string):string{
   const labels:Record<string,string>={dataset_ai_timeout:"Local model timed out",dataset_ai_transport:"Local model connection failed",dataset_ai_schema:"Response did not match the requested output schema",dataset_ai_invalid_json:"Invalid model JSON",dataset_ai_invalid_provider_json:"Invalid provider response",dataset_ai_requires_internal_ollama:"Internal Ollama endpoint required",incomplete_response:"Model response reached its output limit",record_id_mismatch:"Response omitted or changed record IDs",missing_input:"Required input text is missing",missing_evidence:"No evidence quote for a non-null label",ungrounded_quote:"Evidence quote was not found verbatim",batch_limit:"Batch exceeds its configured size",invalid_span:"Selected evidence does not belong to this record",inconsistent_labels:"Stance and complaint category contradict each other",missing_classification:"Required classification is missing"};
   return Object.prototype.hasOwnProperty.call(labels,code)?labels[code]!:"Local model request failed";
 }
-type Preview={calls?:number;durationMs?:number;inputCount:number;analyzedCount:number;truncated:boolean;stages:{id:string;inputCount:number;matchedCount:number;outputCount:number;aiSucceeded?:number;aiFailed?:number;aiUnlabeled?:number;aiMetrics?:AIMetrics;model?:string;sample:JsonObject[];actions:{action:Output;recordCount:number;status:string}[]}[]};
+type Preview={calls?:number;durationMs?:number;startedAt?:string;completedAt?:string;inputCount:number;analyzedCount:number;truncated:boolean;stages:{id:string;inputCount:number;matchedCount:number;outputCount:number;aiSucceeded?:number;aiFailed?:number;aiUnlabeled?:number;aiMetrics?:AIMetrics;model?:string;sample:JsonObject[];actions:{action:Output;recordCount:number;status:string}[]}[]};
 const blankStage=(id:string,input:string):Stage=>({id,name:"New processing step",input,rules:{match:"all",conditions:[]},groupBy:[],outputs:[]});
 const aiStarter:Definition={version:1,maxAiCalls:600,maxRunMinutes:1440,stages:[
   {...blankStage("classify","project"),name:"Classify reviews with local AI",ai:reviewAI,rules:{match:"all",conditions:[{field:"metadata.record_kind",operator:"equals",value:"review"}]}},
@@ -151,6 +151,9 @@ export function DatasetWorkflowEditor({api,workspaceId,projectId}:{api:ResultAct
   const selected=definition.stages.find(s=>s.id===selectedId);
   const selectedKey=selected?.id??"project";
   const progress=saved?.run_progress;
+  // Legacy completed runs stored start and finish times but not durationMs.
+  const legacyDuration=preview?.startedAt&&saved?.last_run_at?Date.parse(saved.last_run_at)-Date.parse(preview.startedAt):undefined;
+  const elapsed=preview?.durationMs??(legacyDuration!==undefined&&Number.isFinite(legacyDuration)&&legacyDuration>=0?legacyDuration:undefined);
   const groupedOutput=(stage:Stage):boolean=>Boolean(stage.groupBy.length||definition.stages.find(t=>t.id===stage.input&&groupedOutput(t)));
   const stageNames=Object.fromEntries(definition.stages.map(stage=>[stage.id,stage.name]));
   const focusInspector=()=>{if(typeof window!=="undefined"&&window.matchMedia("(max-width:1190px)").matches)requestAnimationFrame(()=>inspectorRef.current?.scrollIntoView({block:"start"}));};
@@ -211,7 +214,7 @@ export function DatasetWorkflowEditor({api,workspaceId,projectId}:{api:ResultAct
       {!selected?<article className="dataset-source-card">
         <div><small>INPUT DATASET</small><h3>Project records</h3><p>Collected results from this project, with structured extraction and source metadata where available.</p></div>
         {hasAI&&<fieldset disabled={locked}><legend>Local AI run budget</legend><label><span>Maximum model calls (including repairs)</span><input type="number" min={1} max={600} value={definition.maxAiCalls??600} onChange={e=>edit({...definition,maxAiCalls:Math.max(1,Math.min(600,Math.round(Number(e.target.value)||1)))})}/></label><label><span>Maximum run time (minutes)</span><input type="number" min={1} max={1440} value={definition.maxRunMinutes??1440} onChange={e=>edit({...definition,maxRunMinutes:Math.max(1,Math.min(1440,Math.round(Number(e.target.value)||1)))})}/></label><small>Repairs are limited to preserve calls for later steps. Exceeding the run budget stops the run.</small></fieldset>}
-        {preview?.durationMs!==undefined&&<p>{preview.calls??0} local model calls · {duration(preview.durationMs)} total elapsed</p>}
+        {elapsed!==undefined&&<p>{preview?.calls??0} local model calls · {duration(elapsed)} total elapsed</p>}
         {preview&&<div className="dataset-count"><strong>{preview.inputCount}</strong><span>{preview.analyzedCount} analyzed{preview.truncated?" · preview limited to 2,000":""}</span></div>}
         <button className="button primary" disabled={locked||definition.stages.length>=12} onClick={()=>append("project")}>Add processing step</button>
         <div className="dataset-inspector-connections"><strong>Connected steps</strong>{definition.stages.filter(s=>s.input==="project").map(node=><button type="button" key={node.id} onClick={()=>selectNode(node.id)}>{node.name} →</button>)}</div>
