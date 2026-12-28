@@ -1,7 +1,14 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { renderToStaticMarkup } from "react-dom/server";
+import { researchViewFromQuery } from "../src/research-navigation";
 import { SignalHealthPanel } from "../src/signal-health";
+
+test("recognizes the in-app Status view separately from research evidence", () => {
+  assert.equal(researchViewFromQuery({ view: "status" }), "status");
+  assert.equal(researchViewFromQuery({ view: "signals" }), "signals");
+  assert.equal(researchViewFromQuery({ view: "/status" }), null);
+});
 
 test("renders mixed health outcomes independently and labels missing checks unavailable", () => {
   const checkedAt = "2026-12-28T13:00:00.000Z";
@@ -14,6 +21,7 @@ test("renders mixed health outcomes independently and labels missing checks unav
     { key: "private-check", status: "outage", checked_at: checkedAt },
   ] }}/>);
 
+  assert.match(html, /<h1[^>]*>Signal status<\/h1>/);
   assert.match(html, /Signal website<\/span><span[^>]*>Operational/);
   assert.match(html, /Collection worker<\/span><span[^>]*>Degraded/);
   assert.match(html, /Processing worker<\/span><span[^>]*>Outage/);

@@ -42,7 +42,7 @@ The shell loads the `contractModuleDefinition` export declared by `module.contra
 
 ### Signal health
 
-The Overview shows health for each of seven Signal components. The shell injects a snapshot when the page loads. Missing checks and readings older than five minutes display as Unavailable. The same existing `public_summary` GraphQL action provides the checks in both release channels. The request's release channel selects the corresponding Signal website probe, and both channels report the shared backend services.
+Choose **Signal status** in the Signal sidebar or open `/?view=status` on the Signal host. This view shows the seven component checks with the app's navigation. The shell injects a snapshot when the page loads. Missing checks and readings older than five minutes display as Unavailable. The same existing `public_summary` GraphQL action provides the checks in both release channels. The request's release channel selects the corresponding Signal website probe, and both channels report the shared backend services.
 
 After the runtime status service and the SSR Worker for the release channel are deployed, register the published `system.signal_health` function in Directus for site `external` and the matching release channel (`preview` or `prod`). Set the function kind to `runtime`, output type to `json`, and handler to `outbound.public_status`.
 
@@ -50,7 +50,7 @@ After the runtime status service and the SSR Worker for the release channel are 
 {"outbound":{"service":"public_status","authentication":"service","query":{"view":"signal_checks"}}}
 ```
 
-Add `"input.signalHealth": "system.signal_health"` to the `__serverStateBindings` object in the Signal home module block's raw props in both Preview and production. The shell puts the JSON snapshot in `input.signalHealth`, and the remote module wrapper passes it to Signal as the `signalHealth` prop. Verify all seven rows and a check timestamp on each Signal home page before archiving that release's standalone CMS `/status` page.
+Add `"input.signalHealth": "system.signal_health"` to the `__serverStateBindings` object in the Signal home module block's raw props in both Preview and production. The shell puts the JSON snapshot in `input.signalHealth`, and the remote module wrapper passes it to Signal as the `signalHealth` prop. Verify all seven rows and a check timestamp in each release's in-app Status view.
 
 When mounted by the PWA shell, the module calls the `research-api` operations as generated Hasura actions through `runtime.services.graphql` and the `platform-graphql` target. Queries and mutations are multiplexed on the shell-owned general GraphQL WebSocket. The MFE does not create a WebSocket or own its endpoint, credentials, heartbeat, reconnection, or cleanup.
 

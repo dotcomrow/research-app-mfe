@@ -367,6 +367,7 @@ const viewLabels: Record<ResearchView, string> = {
   settings: "Preferences",
   "result-actions": "Workflows",
   feedback: "Send feedback",
+  status: "Status",
 };
 
 function toKey(value: string): string {
@@ -459,6 +460,7 @@ export function LiveResearchApp({
   const initialized = useRef(false);
   const walkthroughAutoOpened = useRef(false);
   const [view, setView] = useState<ResearchView>(() => navigationStore?.readView() ?? initialView);
+  const showingStatus = view === "status";
   const [sidebarOpen, setSidebarOpen] = useState(false);
   const [workspaces, setWorkspaces] = useState<Workspace[]>([]);
   const [workspaceId, setWorkspaceId] = useState("");
@@ -501,7 +503,7 @@ export function LiveResearchApp({
   const findingsScrollReturnRef = useRef<ScrollReturnState | null>(null);
   const guidedStageIntroOpen = researchPreferences.guidedSetupEnabled && guidedSetup.active && guidedSetup.acknowledgedStage !== guidedSetup.stage;
 
-  const modalOpen = Boolean(
+  const modalOpen = !showingStatus && Boolean(
     workspaceDialog || projectDialog || projectDeletion || taskDialog || taskEditor || taskDeletion || investigationSeed || cleanupRuleDialog ||
     programDialog || programActivity || ruleEditor || opportunityDetail || walkthroughOpen || guidedStageIntroOpen,
   );
@@ -639,7 +641,7 @@ export function LiveResearchApp({
   const canManageProjects = selectedWorkspace?.workspace_role === "owner" || selectedWorkspace?.workspace_role === "administrator";
 
   const loadViewData = async (nextView: ResearchView, nextWorkspaceId: string, nextProjectId: string, offset = 0) => {
-    if (!nextWorkspaceId) return;
+    if (nextView === "status" || !nextWorkspaceId) return;
     if (nextView === "storage") {
       const [usage, rules] = await Promise.all([
         api.getStorageUsage(nextWorkspaceId),
@@ -800,17 +802,17 @@ export function LiveResearchApp({
   };
 
   useEffect(() => {
-    if (initialized.current) return;
+    if (showingStatus || initialized.current) return;
     initialized.current = true;
     void bootstrap();
-  }, []);
+  }, [showingStatus]);
 
   useEffect(() => {
-    if (storageEntitlement?.entitlementStatus !== "assigned" || !researchPreferences.guidedSetupEnabled || !walkthroughLoaded || loading || modalOpen || walkthroughAutoOpened.current) return;
+    if (showingStatus || storageEntitlement?.entitlementStatus !== "assigned" || !researchPreferences.guidedSetupEnabled || !walkthroughLoaded || loading || modalOpen || walkthroughAutoOpened.current) return;
     if (walkthroughProgress.completed || walkthroughProgress.dismissed) return;
     walkthroughAutoOpened.current = true;
     setWalkthroughOpen(true);
-  }, [loading, modalOpen, researchPreferences.guidedSetupEnabled, storageEntitlement?.entitlementStatus, walkthroughLoaded, walkthroughProgress.completed, walkthroughProgress.dismissed]);
+  }, [loading, modalOpen, researchPreferences.guidedSetupEnabled, showingStatus, storageEntitlement?.entitlementStatus, walkthroughLoaded, walkthroughProgress.completed, walkthroughProgress.dismissed]);
 
   useEffect(() => {
     if (!navigationStore) return;
@@ -822,7 +824,7 @@ export function LiveResearchApp({
       setView(nextView);
       setSidebarOpen(false);
       const current = selectionRef.current;
-      if (current.workspaceId && current.projectId && nextView !== "overview" && nextView !== "projects") {
+      if (current.workspaceId && current.projectId && nextView !== "overview" && nextView !== "projects" && nextView !== "status") {
         setLoading(true);
         void loadViewData(nextView, current.workspaceId, current.projectId, 0)
           .catch((caught) => setError(messageOf(caught)))
@@ -1284,7 +1286,7 @@ export function LiveResearchApp({
     }
     setView(nextView);
     setSidebarOpen(false);
-    if (workspaceId && (projectId || nextView === "storage") && nextView !== "overview" && nextView !== "projects") {
+    if (workspaceId && (projectId || nextView === "storage") && nextView !== "overview" && nextView !== "projects" && nextView !== "status") {
       setLoading(true);
       setError("");
       void loadViewData(nextView, workspaceId, projectId, 0)
@@ -1548,7 +1550,7 @@ export function LiveResearchApp({
     {researchPreferences.guidedSetupEnabled && walkthroughLoaded && !walkthroughProgress.completed && !walkthroughProgress.dismissed && !guidedSetup.active && !modalOpen ? <button className="walkthrough-resume" onClick={openWalkthrough}><span><Icon name="report"/></span><strong>Research guide</strong><small>{guidedSetup.stage !== "workspace" ? "Resume hands-on setup" : `Step ${walkthroughProgress.step + 1} of ${RESEARCH_WALKTHROUGH_STEP_COUNT}`}</small></button> : null}
   </>;
 
-  if (storageEntitlement?.entitlementStatus === "missing") {
+  if (!showingStatus && storageEntitlement?.entitlementStatus === "missing") {
     return <div ref={appRootRef} className="signal-root" data-theme={dark ? "dark" : "light"}>
       <div className="ambient ambient-one"/><div className="ambient ambient-two"/>
       <main className="entitlement-gate">
@@ -1577,9 +1579,17 @@ export function LiveResearchApp({
           <button className="icon-button mobile-only" onClick={() => setSidebarOpen(false)} aria-label="Close menu"><Icon name="close"/></button>
         </div>
         <nav className="nav-stack" aria-label="Primary navigation">
-          {navigation.filter(([key]) => (key !== "result-actions" || api.resultActions) && (key !== "feedback" || api.submitFeedback)).map(([key, label, icon]) => <button className={`nav-item guided-nav-${key} ${view === key ? "active" : ""}`} onClick={() => changeView(key)} key={key}><Icon name={icon}/><span>{label}</span>{key === "sources" && numeric(selectedProject?.task_count) > 0 ? <b>{formatCount(selectedProject?.task_count)}</b> : key === "signals" && numeric(selectedProject?.artifact_count) > 0 ? <i>{formatCount(selectedProject?.artifact_count)}</i> : null}</button>)}
-          {researchPreferences.guidedSetupEnabled ? <button className="nav-item guide-nav-item" onClick={openWalkthrough}><Icon name="report"/><span>Research help</span>{guidedSetup.completed || walkthroughProgress.completed ? <Icon name="check"/> : <i>{guidedSetup.stage === "workspace" ? "Guide" : "Resume"}</i>}</button> : null}
+          {navigation.filter(([key]) => (key !== "result-actions" || api.resultActions) && (key !== "feedback" || api.submitFeedback)).map(([key, label, icon]) => (
+            <button className={`nav-item guided-nav-${key} ${view === key ? "active" : ""}`} onClick={() => changeView(key)} key={key}>
+              <Icon name={icon}/><span>{label}</span>
+              {!showingStatus && key === "sources" && numeric(selectedProject?.task_count) > 0 && <b>{formatCount(selectedProject?.task_count)}</b>}
+              {!showingStatus && key === "signals" && numeric(selectedProject?.artifact_count) > 0 && <i>{formatCount(selectedProject?.artifact_count)}</i>}
+            </button>
+          ))}
+          {!showingStatus && researchPreferences.guidedSetupEnabled ? <button className="nav-item guide-nav-item" onClick={openWalkthrough}><Icon name="report"/><span>Research help</span>{guidedSetup.completed || walkthroughProgress.completed ? <Icon name="check"/> : <i>{guidedSetup.stage === "workspace" ? "Guide" : "Resume"}</i>}</button> : null}
+          <button type="button" className={`nav-item ${showingStatus ? "active" : ""}`} aria-current={showingStatus ? "page" : undefined} onClick={() => changeView("status")}><Icon name="pulse"/><span>Signal status</span></button>
         </nav>
+        {!showingStatus && <>
         <div className="sidebar-actions">
           <button className={`button primary sidebar-new-research ${selectedProject ? "guided-task-action" : "guided-project-action"}`} onClick={() => { setSidebarOpen(false); selectedProject ? setTaskDialog(true) : openProjectCreation(); }}><Icon name="plus"/>{selectedProject ? "New task" : "New project"}</button>
           <button className="button sidebar-search" onClick={() => { setSidebarOpen(false); void refresh(); }} aria-label="Refresh research" title="Refresh research"><Icon name="pulse"/></button>
@@ -1592,6 +1602,7 @@ export function LiveResearchApp({
             <span className="storage-card-meta"><span>{formatStorageBytes(storageUsage?.usedBytes ?? 0)} used</span><span>{formatStorageBytes(storageUsage?.quotaBytes ?? 0)} limit</span></span>
           </button>
         </div>
+        </>}
         <div className="mfe-version" aria-label={`Research MFE version ${buildEnv.moduleVersion || buildEnv.buildVersion || buildEnv.buildCommit || "development"}`}>
           <span>Research MFE</span><code>{buildEnv.moduleVersion || buildEnv.buildVersion || buildEnv.buildCommit || "development"}</code>
         </div>
@@ -1600,13 +1611,22 @@ export function LiveResearchApp({
       <button className={`sidebar-backdrop ${sidebarOpen ? "open" : ""}`} onClick={() => setSidebarOpen(false)} aria-label="Close research menu" aria-hidden={!sidebarOpen} tabIndex={sidebarOpen ? 0 : -1}/>
 
       <main className="main-area">
-        <header className="topbar"><button className="icon-button mobile-only" onClick={() => setSidebarOpen(true)} aria-label="Open menu" aria-expanded={sidebarOpen} aria-controls="research-navigation"><Icon name="menu"/></button><div className="breadcrumbs"><span>Research</span><i>/</i><strong>{viewLabels[view]}</strong></div><button className={`mobile-storage-chip mobile-only ${currentStorageTone}`} onClick={() => changeView("storage")} aria-label="Open storage management"><Icon name="storage"/><span>{Math.round(currentStoragePercent)}%</span></button><div className="topbar-actions"><span className={`connection-state ${error ? "error" : ""}`}><i/>{error ? "Needs attention" : "Backend connected"}</span><button className="button subtle" disabled={loading} onClick={() => void refresh()}><Icon name="pulse"/>{loading ? "Loading" : "Refresh"}</button></div><div className="shell-control-reserve" aria-hidden="true"/></header>
+        <header className="topbar">
+          <button className="icon-button mobile-only" onClick={() => setSidebarOpen(true)} aria-label="Open menu" aria-expanded={sidebarOpen} aria-controls="research-navigation"><Icon name="menu"/></button>
+          <div className="breadcrumbs"><span>{showingStatus ? "Signal" : "Research"}</span><i>/</i><strong>{viewLabels[view]}</strong></div>
+          {!showingStatus && <>
+            <button className={`mobile-storage-chip mobile-only ${currentStorageTone}`} onClick={() => changeView("storage")} aria-label="Open storage management"><Icon name="storage"/><span>{Math.round(currentStoragePercent)}%</span></button>
+            <div className="topbar-actions"><span className={`connection-state ${error ? "error" : ""}`}><i/>{error ? "Needs attention" : "Backend connected"}</span><button className="button subtle" disabled={loading} onClick={() => void refresh()}><Icon name="pulse"/>{loading ? "Loading" : "Refresh"}</button></div>
+          </>}
+          <div className="shell-control-reserve" aria-hidden="true"/>
+        </header>
+        {showingStatus ? <div className="page-content"><SignalHealthPanel snapshot={signalHealth}/></div> : <>
         {view !== "feedback" && <div className="context-bar" aria-label="Research context"><label><span>Workspace</span><select value={workspaceId} onChange={(event) => void loadWorkspace(event.target.value)}>{workspaces.map((workspace) => <option value={workspace.id} key={workspace.id}>{workspaceOptionLabel(workspace, workspaces)}</option>)}</select></label><label><span>Project</span>{projects.length > 0 ? <select value={projectId} onChange={(event) => void chooseProject(event.target.value)}>{projects.map((project) => <option value={project.id} key={project.id}>{project.name}</option>)}</select> : <button className="text-link" onClick={openProjectCreation}>Create a project</button>}</label></div>}
         <section className="page-content" aria-busy={loading}>
           {error && <div className="error-banner"><strong>Research request failed</strong><span>{error}</span><button onClick={() => setError("")} aria-label="Dismiss error"><Icon name="close"/></button></div>}
           {loading && <ResearchLoading initial={!selectedProject}/>}
-          {!selectedProject && !loading && !["overview", "settings", "projects", "storage", "feedback"].includes(view) ? <EmptyProject onCreate={openProjectCreation}/> : null}
-          {view === "overview" ? <Overview project={selectedProject} live={live} loading={loading} signalHealth={signalHealth} onCreateProject={openProjectCreation} onNewTask={() => setTaskDialog(true)} onViewTasks={() => changeView("sources")}/> : null}
+          {!selectedProject && !loading && !["settings", "projects", "storage", "feedback"].includes(view) ? <EmptyProject onCreate={openProjectCreation}/> : null}
+          {selectedProject && view === "overview" ? <Overview project={selectedProject} live={live} onNewTask={() => setTaskDialog(true)} onViewTasks={() => changeView("sources")}/> : null}
           {view === "projects" ? <Projects projects={projects} selectedId={projectId} canDelete={canManageProjects} busy={busy} onSelect={(id) => void chooseProject(id)} onCreate={openProjectCreation} onDelete={(project) => void openProjectDeletion(project)}/> : null}
           {selectedProject && view === "sources" ? <Tasks tasks={live.tasks} runs={live.runs} busy={busy} canDelete={canManageProjects} onCreate={() => setTaskDialog(true)} onRun={(task) => void runTask(task)} onToggle={(task) => void toggleTask(task)} onEdit={setTaskEditor} onDelete={setTaskDeletion}/> : null}
           {selectedProject && view === "programs" ? <Programs programs={live.programs} busy={busy} onCreate={() => setProgramDialog(true)} onStatus={(program, status) => void changeProgramStatus(program, status)} onOpen={(program) => void openProgramActivity(program)}/> : null}
@@ -1622,9 +1642,11 @@ export function LiveResearchApp({
           {view === "settings" ? <ResearchPreferencesView preferences={researchPreferences} onChange={updateResearchPreferences} onOpenGuide={openWalkthrough}/> : null}
           {selectedProject && ["sources", "signals", "opportunities", "reports"].includes(view) ? <PaginationControls pagination={pagination} loading={loading} onPage={changePage}/> : null}
         </section>
+        </>}
       </main>
     </div>
 
+    {!showingStatus && <>
     <ModalLayer active={modalOpen} dismissible={modalDismissible} onClose={closeActiveModal}>
     {cleanupRuleDialog && <CleanupRuleDialog projects={projects} busy={busy} onClose={() => setCleanupRuleDialog(false)} onSubmit={async (input) => {
       beginOperation("Saving the cleanup rule"); setError("");
@@ -1837,6 +1859,7 @@ export function LiveResearchApp({
     </ModalLayer>
     {floatingLayer ? createPortal(<div className="signal-root signal-floating-root" data-theme={dark ? "dark" : "light"} data-interface-font-size={researchPreferences.interfaceFontSize} data-content-font-size={researchPreferences.contentFontSize} data-dialog-font-size={researchPreferences.dialogFontSize} data-guided-stage={researchPreferences.guidedSetupEnabled && guidedSetup.active && guidedSetup.acknowledgedStage === guidedSetup.stage ? guidedSetup.stage : undefined}>{guideSurface}</div>, floatingLayer) : guideSurface}
     <div className="toast-region" aria-live="polite">{localToasts.map((toast, index) => <div className="toast" key={`${toast}-${index}`}><Icon name="check"/><span>{toast}</span></div>)}</div>
+    </>}
   </div>;
 }
 
@@ -1989,37 +2012,26 @@ function OpportunityDialog({ opportunity, guided = false, onClose, onInvestigate
   return <div className="modal-layer" onMouseDown={(event) => event.target === event.currentTarget && onClose()}><section className="research-dialog modal-open opportunity-dialog" role="dialog" aria-modal="true" aria-label={opportunity.title}><div className="modal-head"><div><div className="section-kicker">Finding evidence</div><h2>{opportunity.title}</h2><p>{opportunity.thesis || "Evidence-backed opportunity candidate"}</p></div><button className="icon-button" onClick={onClose} aria-label="Close"><Icon name="close"/></button></div><div className="form-body"><div className="finding-evidence-list">{opportunity.evidence.length === 0 ? <div className="empty-state"><strong>No evidence detail available</strong>The finding summary is available, but no linked evidence was returned.</div> : opportunity.evidence.map((evidence) => <blockquote className="evidence-quote" key={evidence.id}><p>{evidence.excerpt || evidence.rationale || "Supporting evidence"}</p><span>{evidence.source_name} · confidence {Math.round(numeric(evidence.confidence) * 100)}%{evidence.canonical_url ? <> · <a href={evidence.canonical_url} target="_blank" rel="noreferrer">Open source ↗</a></> : null}</span></blockquote>)}</div>{guided ? <GuidedFormHint>Create a bounded follow-up plan from this finding. The tutorial will keep its generated tasks paused.</GuidedFormHint> : null}<div className="form-actions"><button type="button" className="button primary guided-investigation-action" onClick={() => onInvestigate(opportunity)}><Icon name="search"/>Start investigation</button></div></div></section></div>;
 }
 
-function Overview({ project, live, loading, signalHealth, onCreateProject, onNewTask, onViewTasks }: {
-  project: Project | null;
+function Overview({ project, live, onNewTask, onViewTasks }: {
+  project: Project;
   live: LiveState;
-  loading: boolean;
-  signalHealth: unknown;
-  onCreateProject: () => void;
   onNewTask: () => void;
   onViewTasks: () => void;
 }) {
   const successful = live.runs.filter((run) => run.status === "succeeded").length;
   return <>
-    {project && <>
-      <PageHead kicker={`${project.name} · ${project.status}`} title={project.research_question || "What should we investigate next?"} description={project.description || "Configure public sources or research notes, run collection, and inspect evidence-backed signals."} action={<button className="button primary" onClick={onNewTask}><Icon name="plus"/>New collection task</button>}/>
-      <div className="metrics-grid">
-        <Metric icon="network" label="Collection tasks" value={formatCount(project.task_count)} note={<>{successful} successful recent runs</>}/>
-        <Metric icon="report" tone="cyan" label="Artifacts" value={formatCount(project.artifact_count)} note={<>Immutable source records</>}/>
-        <Metric icon="pulse" tone="amber" label="Concept signals" value={formatCount(live.concepts.length)} note={<>Top current concepts</>}/>
-        <Metric icon="spark" tone="green" label="Scored opportunities" value={formatCount(project.finding_count)} note={<>{formatCount(project.observation_count)} supporting observations</>}/>
-      </div>
-    </>}
+    <PageHead kicker={`${project.name} · ${project.status}`} title={project.research_question || "What should we investigate next?"} description={project.description || "Configure public sources or research notes, run collection, and inspect evidence-backed signals."} action={<button className="button primary" onClick={onNewTask}><Icon name="plus"/>New collection task</button>}/>
+    <div className="metrics-grid">
+      <Metric icon="network" label="Collection tasks" value={formatCount(project.task_count)} note={<>{successful} successful recent runs</>}/>
+      <Metric icon="report" tone="cyan" label="Artifacts" value={formatCount(project.artifact_count)} note={<>Immutable source records</>}/>
+      <Metric icon="pulse" tone="amber" label="Concept signals" value={formatCount(live.concepts.length)} note={<>Top current concepts</>}/>
+      <Metric icon="spark" tone="green" label="Scored opportunities" value={formatCount(project.finding_count)} note={<>{formatCount(project.observation_count)} supporting observations</>}/>
+    </div>
     <div className="dashboard-grid">
-      <div className="overview-activity">
-        {project ? <section className="panel"><div className="panel-head"><div><h2>Recent collection activity</h2><p>The newest runs across this project.</p></div><button className="button subtle compact" onClick={onViewTasks}>Manage tasks →</button></div><RunList runs={live.runs.slice(0, 7)}/></section>
-          : !loading ? <EmptyProject onCreate={onCreateProject}/> : null}
-      </div>
+      <section className="panel"><div className="panel-head"><div><h2>Recent collection activity</h2><p>The newest runs across this project.</p></div><button className="button subtle compact" onClick={onViewTasks}>Manage tasks →</button></div><RunList runs={live.runs.slice(0, 7)}/></section>
       <div className="side-stack">
-        <SignalHealthPanel snapshot={signalHealth}/>
-        {project && <>
-          <section className="panel"><div className="panel-head"><div><h2>Top concepts</h2><p>Current evidence frequency.</p></div></div><ConceptList concepts={live.concepts.slice(0, 8)}/></section>
-          <section className="panel"><div className="panel-head"><div><h2>Latest evidence</h2><p>Recently processed source material.</p></div></div><ArtifactList artifacts={live.artifacts.slice(0, 4)}/></section>
-        </>}
+        <section className="panel"><div className="panel-head"><div><h2>Top concepts</h2><p>Current evidence frequency.</p></div></div><ConceptList concepts={live.concepts.slice(0, 8)}/></section>
+        <section className="panel"><div className="panel-head"><div><h2>Latest evidence</h2><p>Recently processed source material.</p></div></div><ArtifactList artifacts={live.artifacts.slice(0, 4)}/></section>
       </div>
     </div>
   </>;

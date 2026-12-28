@@ -5,8 +5,9 @@ import type { FormEvent, ReactNode } from "react";
 import { ModalLayer } from "./modal-layer";
 import type { ResearchNavigationStore } from "./research-navigation";
 import { USER_PREFERENCES_OPEN_EVENT } from "./research-preferences";
+import { SignalHealthPanel } from "./signal-health";
 
-export type ResearchView = "overview" | "opportunities" | "signals" | "projects" | "sources" | "programs" | "investigations" | "reports" | "preferences" | "storage" | "settings" | "result-actions" | "feedback";
+export type ResearchView = "overview" | "opportunities" | "signals" | "projects" | "sources" | "programs" | "investigations" | "reports" | "preferences" | "storage" | "settings" | "result-actions" | "feedback" | "status";
 type View = ResearchView;
 export type IconName = "overview" | "spark" | "pulse" | "folder" | "network" | "report" | "storage" | "trash" | "close" | "menu" | "search" | "plus" | "more" | "arrow" | "watch" | "check" | "feature" | "pain" | "strength" | "download" | "external";
 export type ThemeMode = "auto" | "light" | "dark";
@@ -142,6 +143,7 @@ type SignalAppProps = {
   defaultTheme?: "auto" | "light" | "dark";
   userName?: string;
   workspaceName?: string;
+  signalHealth?: unknown;
   onNotify?: (message: string) => void;
   onOverlayChange?: (active: boolean) => void;
   navigationStore?: ResearchNavigationStore;
@@ -152,11 +154,13 @@ export function SignalApp({
   defaultTheme = "auto",
   userName = "Chris Lyons",
   workspaceName = "Research workspace",
+  signalHealth,
   onNotify,
   onOverlayChange,
   navigationStore,
 }: SignalAppProps) {
   const [view, setView] = useState<View>(() => navigationStore?.readView() ?? initialView);
+  const showingStatus = view === "status";
   const [sidebarOpen, setSidebarOpen] = useState(false);
   const dark = useShellDarkMode(defaultTheme);
   const [selected, setSelected] = useState<Opportunity | null>(null);
@@ -241,7 +245,9 @@ export function SignalApp({
           {([
             ["overview", "Overview", "overview"], ["opportunities", "Opportunities", "spark"], ["signals", "Signal monitor", "pulse"], ["projects", "Research projects", "folder"], ["sources", "Sources", "network"], ["programs", "Continuous scanning", "pulse"], ["investigations", "Investigations", "search"], ["reports", "Reports", "report"],
           ] as [View, string, IconName][]).map(([key, label, icon]) => <button className={`nav-item ${view === key ? "active" : ""}`} onClick={() => changeView(key)} key={key}><Icon name={icon}/><span>{label}</span>{key === "opportunities" ? <b>24</b> : key === "signals" ? <i>7</i> : null}</button>)}
+          <button type="button" className={`nav-item ${showingStatus ? "active" : ""}`} aria-current={showingStatus ? "page" : undefined} onClick={() => changeView("status")}><Icon name="pulse"/><span>Signal status</span></button>
         </nav>
+        {!showingStatus && <>
         <div className="sidebar-actions" aria-label="Research actions">
           <button className="button primary sidebar-new-research" onClick={() => setResearchOpen(true)}><Icon name="plus"/>New research</button>
           <button className="button sidebar-search" onClick={() => changeView("opportunities")} aria-label="Search opportunities" title="Search opportunities"><Icon name="search"/></button>
@@ -250,14 +256,16 @@ export function SignalApp({
         <button className="project-switcher" onClick={() => changeView("projects")}><span className="project-glyph">MP</span><span><strong>Mobile productivity</strong><small>12 queries · 14 sources</small></span><Icon name="arrow" /></button>
         <div className="ingest-card"><div className="ingest-head"><span>Ingestion status</span><span className="status live"><u/> Live</span></div><div className="ingest-value"><strong>18,420</strong><span>records today</span></div><div className="progress"><span style={{ width: "76%" }}/></div><div className="ingest-meta"><span>9 of 12 complete</span><span>Next: 14 min</span></div></div>
         <div className="sidebar-footer"><div className="avatar">{initials}</div><span><strong>{userName}</strong><small>{workspaceName}</small></span><button className="icon-button" aria-label="More account options"><Icon name="more"/></button></div>
+        </>}
       </aside>
 
       <main className="main-area">
         <header className="topbar">
           <button className="icon-button mobile-only" onClick={() => setSidebarOpen(true)} aria-label="Open menu"><Icon name="menu"/></button>
-          <div className="breadcrumbs"><span>Research</span><i>/</i><strong>{viewLabels[view]}</strong></div>
+          <div className="breadcrumbs"><span>{showingStatus ? "Signal" : "Research"}</span><i>/</i><strong>{viewLabels[view]}</strong></div>
         </header>
         <section className="page-content">
+          {showingStatus && <SignalHealthPanel snapshot={signalHealth}/>}
           {view === "overview" && <Overview userName={userName} onOpen={(item) => { setSelected(item); setDetailTab("insights"); }} onViewAll={() => changeView("opportunities")} />}
           {view === "opportunities" && <OpportunitiesView items={visibleOpportunities} search={search} setSearch={setSearch} sourceFilter={sourceFilter} setSourceFilter={setSourceFilter} watched={watched} onOpen={(item) => { setSelected(item); setDetailTab("insights"); }} />}
           {view === "signals" && <SignalsView onOpen={(item) => setSelected(item)} />}
@@ -278,7 +286,7 @@ export function SignalApp({
   </div>;
 }
 
-const viewLabels: Record<View, string> = { overview: "Overview", opportunities: "Opportunities", signals: "Signal monitor", projects: "Research projects", sources: "Sources", programs: "Continuous scanning", investigations: "Investigations", reports: "Reports", preferences: "Rules & tuning", storage: "Storage", settings: "Preferences", "result-actions": "Result actions", feedback: "Send feedback" };
+const viewLabels: Record<View, string> = { overview: "Overview", opportunities: "Opportunities", signals: "Signal monitor", projects: "Research projects", sources: "Sources", programs: "Continuous scanning", investigations: "Investigations", reports: "Reports", preferences: "Rules & tuning", storage: "Storage", settings: "Preferences", "result-actions": "Result actions", feedback: "Send feedback", status: "Status" };
 
 function PreferencesPreview() {
   return <><PageHead kicker="Personal settings" title="Make Signal comfortable to use." description="Preference persistence is available when the application is connected to the Suncoast shell."/><section className="panel preferences-preview"><div className="panel-head"><div><h2>Application preferences</h2><p>Connect the live Research application to save guided-setup and font-size choices.</p></div></div></section></>;
