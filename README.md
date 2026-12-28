@@ -98,3 +98,9 @@ Repository or organization configuration required by the Publish workflow:
 - A self-hosted runner with Node.js 20+ and network access to the module registry and platform deploy executor.
 
 Publishing the MFE produces a registry artifact; selecting it in Directus and running the managed application update remain separate deployment steps.
+
+## License
+
+Original work in this repository is licensed under the
+[GNU Affero General Public License, version 3 only](LICENSE) (`AGPL-3.0-only`).
+Third-party materials and files with separate license notices retain their own terms.

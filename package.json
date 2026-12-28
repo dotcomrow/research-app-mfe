@@ -3,7 +3,7 @@
   "version": "0.1.0",
   "private": true,
   "description": "Contract-native Suncoast Signal research and opportunity-intelligence MFE.",
-  "license": "UNLICENSED",
+  "license": "AGPL-3.0-only",
   "type": "module",
   "dependencies": {
     "@dotcomrow/shell-contract": "0.9.0",
