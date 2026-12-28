@@ -11,6 +11,7 @@ export type ResearchAppOptions = {
   defaultTheme?: "auto" | "light" | "dark";
   userName?: string;
   workspaceName?: string;
+  signalHealth?: unknown;
   onNotify?: (message: string) => void;
   api?: ResearchApiClient;
   selectionStore?: ResearchSelectionStore;
@@ -76,6 +77,7 @@ export function mountResearchApp(element: HTMLElement, options: ResearchAppOptio
       defaultTheme={options.defaultTheme}
       userName={options.userName}
       workspaceName={options.workspaceName}
+      signalHealth={options.signalHealth}
       onNotify={options.onNotify}
       onOverlayChange={setOverlayActive}
       floatingLayer={floatingApp ?? undefined}
