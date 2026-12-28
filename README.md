@@ -50,7 +50,7 @@ After the runtime status service and the SSR Worker for the release channel are 
 {"outbound":{"service":"public_status","authentication":"service","query":{"view":"signal_checks"}}}
 ```
 
-Add `"signalHealth": "system.signal_health"` to the `__serverStateBindings` object in the Signal home module block's props in both Preview and production. Verify all seven rows and a check timestamp on each Signal home page before archiving that release's standalone CMS `/status` page.
+Add `"input.signalHealth": "system.signal_health"` to the `__serverStateBindings` object in the Signal home module block's raw props in both Preview and production. The shell puts the JSON snapshot in `input.signalHealth`, and the remote module wrapper passes it to Signal as the `signalHealth` prop. Verify all seven rows and a check timestamp on each Signal home page before archiving that release's standalone CMS `/status` page.
 
 When mounted by the PWA shell, the module calls the `research-api` operations as generated Hasura actions through `runtime.services.graphql` and the `platform-graphql` target. Queries and mutations are multiplexed on the shell-owned general GraphQL WebSocket. The MFE does not create a WebSocket or own its endpoint, credentials, heartbeat, reconnection, or cleanup.
 
