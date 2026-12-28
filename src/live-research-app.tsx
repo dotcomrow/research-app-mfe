@@ -1,4 +1,5 @@
 import { SignalFeedback } from "./signal-feedback";
+import { SignalHealthPanel } from "./signal-health";
 import { ResultActions } from "./result-actions";
 import {
   aiExtractionFromDefinition,
@@ -94,6 +95,7 @@ type LiveResearchAppProps = {
   defaultTheme?: ThemeMode;
   userName?: string;
   workspaceName?: string;
+  signalHealth?: unknown;
   onNotify?: (message: string) => void;
   onOverlayChange?: (active: boolean) => void;
   floatingLayer?: Element;
@@ -448,6 +450,7 @@ export function LiveResearchApp({
   defaultTheme = "auto",
   userName = "Researcher",
   workspaceName = "Research workspace",
+  signalHealth,
   onNotify,
   onOverlayChange,
   floatingLayer,
@@ -1576,10 +1579,6 @@ export function LiveResearchApp({
         <nav className="nav-stack" aria-label="Primary navigation">
           {navigation.filter(([key]) => (key !== "result-actions" || api.resultActions) && (key !== "feedback" || api.submitFeedback)).map(([key, label, icon]) => <button className={`nav-item guided-nav-${key} ${view === key ? "active" : ""}`} onClick={() => changeView(key)} key={key}><Icon name={icon}/><span>{label}</span>{key === "sources" && numeric(selectedProject?.task_count) > 0 ? <b>{formatCount(selectedProject?.task_count)}</b> : key === "signals" && numeric(selectedProject?.artifact_count) > 0 ? <i>{formatCount(selectedProject?.artifact_count)}</i> : null}</button>)}
           {researchPreferences.guidedSetupEnabled ? <button className="nav-item guide-nav-item" onClick={openWalkthrough}><Icon name="report"/><span>Research help</span>{guidedSetup.completed || walkthroughProgress.completed ? <Icon name="check"/> : <i>{guidedSetup.stage === "workspace" ? "Guide" : "Resume"}</i>}</button> : null}
-          <a className="nav-item" href="/status">
-            <Icon name="pulse"/>
-            <span>Signal status</span>
-          </a>
         </nav>
         <div className="sidebar-actions">
           <button className={`button primary sidebar-new-research ${selectedProject ? "guided-task-action" : "guided-project-action"}`} onClick={() => { setSidebarOpen(false); selectedProject ? setTaskDialog(true) : openProjectCreation(); }}><Icon name="plus"/>{selectedProject ? "New task" : "New project"}</button>
@@ -1606,8 +1605,8 @@ export function LiveResearchApp({
         <section className="page-content" aria-busy={loading}>
           {error && <div className="error-banner"><strong>Research request failed</strong><span>{error}</span><button onClick={() => setError("")} aria-label="Dismiss error"><Icon name="close"/></button></div>}
           {loading && <ResearchLoading initial={!selectedProject}/>}
-          {!selectedProject && !loading && !["settings", "projects", "storage", "feedback"].includes(view) ? <EmptyProject onCreate={openProjectCreation}/> : null}
-          {selectedProject && view === "overview" ? <Overview project={selectedProject} live={live} onNewTask={() => setTaskDialog(true)} onViewTasks={() => changeView("sources")}/> : null}
+          {!selectedProject && !loading && !["overview", "settings", "projects", "storage", "feedback"].includes(view) ? <EmptyProject onCreate={openProjectCreation}/> : null}
+          {view === "overview" ? <Overview project={selectedProject} live={live} loading={loading} signalHealth={signalHealth} onCreateProject={openProjectCreation} onNewTask={() => setTaskDialog(true)} onViewTasks={() => changeView("sources")}/> : null}
           {view === "projects" ? <Projects projects={projects} selectedId={projectId} canDelete={canManageProjects} busy={busy} onSelect={(id) => void chooseProject(id)} onCreate={openProjectCreation} onDelete={(project) => void openProjectDeletion(project)}/> : null}
           {selectedProject && view === "sources" ? <Tasks tasks={live.tasks} runs={live.runs} busy={busy} canDelete={canManageProjects} onCreate={() => setTaskDialog(true)} onRun={(task) => void runTask(task)} onToggle={(task) => void toggleTask(task)} onEdit={setTaskEditor} onDelete={setTaskDeletion}/> : null}
           {selectedProject && view === "programs" ? <Programs programs={live.programs} busy={busy} onCreate={() => setProgramDialog(true)} onStatus={(program, status) => void changeProgramStatus(program, status)} onOpen={(program) => void openProgramActivity(program)}/> : null}
@@ -1990,19 +1989,38 @@ function OpportunityDialog({ opportunity, guided = false, onClose, onInvestigate
   return <div className="modal-layer" onMouseDown={(event) => event.target === event.currentTarget && onClose()}><section className="research-dialog modal-open opportunity-dialog" role="dialog" aria-modal="true" aria-label={opportunity.title}><div className="modal-head"><div><div className="section-kicker">Finding evidence</div><h2>{opportunity.title}</h2><p>{opportunity.thesis || "Evidence-backed opportunity candidate"}</p></div><button className="icon-button" onClick={onClose} aria-label="Close"><Icon name="close"/></button></div><div className="form-body"><div className="finding-evidence-list">{opportunity.evidence.length === 0 ? <div className="empty-state"><strong>No evidence detail available</strong>The finding summary is available, but no linked evidence was returned.</div> : opportunity.evidence.map((evidence) => <blockquote className="evidence-quote" key={evidence.id}><p>{evidence.excerpt || evidence.rationale || "Supporting evidence"}</p><span>{evidence.source_name} · confidence {Math.round(numeric(evidence.confidence) * 100)}%{evidence.canonical_url ? <> · <a href={evidence.canonical_url} target="_blank" rel="noreferrer">Open source ↗</a></> : null}</span></blockquote>)}</div>{guided ? <GuidedFormHint>Create a bounded follow-up plan from this finding. The tutorial will keep its generated tasks paused.</GuidedFormHint> : null}<div className="form-actions"><button type="button" className="button primary guided-investigation-action" onClick={() => onInvestigate(opportunity)}><Icon name="search"/>Start investigation</button></div></div></section></div>;
 }
 
-function Overview({ project, live, onNewTask, onViewTasks }: { project: Project; live: LiveState; onNewTask: () => void; onViewTasks: () => void }) {
+function Overview({ project, live, loading, signalHealth, onCreateProject, onNewTask, onViewTasks }: {
+  project: Project | null;
+  live: LiveState;
+  loading: boolean;
+  signalHealth: unknown;
+  onCreateProject: () => void;
+  onNewTask: () => void;
+  onViewTasks: () => void;
+}) {
   const successful = live.runs.filter((run) => run.status === "succeeded").length;
   return <>
-    <PageHead kicker={`${project.name} · ${project.status}`} title={project.research_question || "What should we investigate next?"} description={project.description || "Configure public sources or research notes, run collection, and inspect evidence-backed signals."} action={<button className="button primary" onClick={onNewTask}><Icon name="plus"/>New collection task</button>}/>
-    <div className="metrics-grid">
-      <Metric icon="network" label="Collection tasks" value={formatCount(project.task_count)} note={<>{successful} successful recent runs</>}/>
-      <Metric icon="report" tone="cyan" label="Artifacts" value={formatCount(project.artifact_count)} note={<>Immutable source records</>}/>
-      <Metric icon="pulse" tone="amber" label="Concept signals" value={formatCount(live.concepts.length)} note={<>Top current concepts</>}/>
-      <Metric icon="spark" tone="green" label="Scored opportunities" value={formatCount(project.finding_count)} note={<>{formatCount(project.observation_count)} supporting observations</>}/>
-    </div>
+    {project && <>
+      <PageHead kicker={`${project.name} · ${project.status}`} title={project.research_question || "What should we investigate next?"} description={project.description || "Configure public sources or research notes, run collection, and inspect evidence-backed signals."} action={<button className="button primary" onClick={onNewTask}><Icon name="plus"/>New collection task</button>}/>
+      <div className="metrics-grid">
+        <Metric icon="network" label="Collection tasks" value={formatCount(project.task_count)} note={<>{successful} successful recent runs</>}/>
+        <Metric icon="report" tone="cyan" label="Artifacts" value={formatCount(project.artifact_count)} note={<>Immutable source records</>}/>
+        <Metric icon="pulse" tone="amber" label="Concept signals" value={formatCount(live.concepts.length)} note={<>Top current concepts</>}/>
+        <Metric icon="spark" tone="green" label="Scored opportunities" value={formatCount(project.finding_count)} note={<>{formatCount(project.observation_count)} supporting observations</>}/>
+      </div>
+    </>}
     <div className="dashboard-grid">
-      <section className="panel"><div className="panel-head"><div><h2>Recent collection activity</h2><p>The newest runs across this project.</p></div><button className="button subtle compact" onClick={onViewTasks}>Manage tasks →</button></div><RunList runs={live.runs.slice(0, 7)}/></section>
-      <div className="side-stack"><section className="panel"><div className="panel-head"><div><h2>Top concepts</h2><p>Current evidence frequency.</p></div></div><ConceptList concepts={live.concepts.slice(0, 8)}/></section><section className="panel"><div className="panel-head"><div><h2>Latest evidence</h2><p>Recently processed source material.</p></div></div><ArtifactList artifacts={live.artifacts.slice(0, 4)}/></section></div>
+      <div className="overview-activity">
+        {project ? <section className="panel"><div className="panel-head"><div><h2>Recent collection activity</h2><p>The newest runs across this project.</p></div><button className="button subtle compact" onClick={onViewTasks}>Manage tasks →</button></div><RunList runs={live.runs.slice(0, 7)}/></section>
+          : !loading ? <EmptyProject onCreate={onCreateProject}/> : null}
+      </div>
+      <div className="side-stack">
+        <SignalHealthPanel snapshot={signalHealth}/>
+        {project && <>
+          <section className="panel"><div className="panel-head"><div><h2>Top concepts</h2><p>Current evidence frequency.</p></div></div><ConceptList concepts={live.concepts.slice(0, 8)}/></section>
+          <section className="panel"><div className="panel-head"><div><h2>Latest evidence</h2><p>Recently processed source material.</p></div></div><ArtifactList artifacts={live.artifacts.slice(0, 4)}/></section>
+        </>}
+      </div>
     </div>
   </>;
 }

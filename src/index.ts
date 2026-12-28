@@ -99,6 +99,7 @@ function optionsFor(runtime: ShellRuntimeV1, props: JsonObject): ResearchAppOpti
     defaultTheme: requestedTheme === "light" || requestedTheme === "dark" ? requestedTheme : "auto",
     userName: stringProp(props, "userName", "Chris Lyons"),
     workspaceName: stringProp(props, "workspaceName", "Research workspace"),
+    signalHealth: props.signalHealth,
     api: hasCapability(runtime, "graphql") ? createResearchApiClient(runtime) : undefined,
     navigationStore,
     notifications: hasCapability(runtime, "notifications") ? runtime.services.notifications : undefined,
