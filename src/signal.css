@@ -75,6 +75,7 @@
 .nav-stack { display: flex; flex-direction: column; gap: 4px; }
 .nav-item { width: 100%; border: 0; background: transparent; border-radius: 11px; min-height: 42px; padding: 0 11px; display: grid; grid-template-columns: 21px 1fr auto; align-items: center; gap: 10px; color: var(--muted); cursor: pointer; text-align: left; font-size: 13px; font-weight: 620; transition: .18s ease; }
 .nav-item:hover { background: var(--surface-muted); color: var(--ink); }
+a.nav-item { text-decoration: none; }
 .nav-item.active { color: var(--brand); background: var(--brand-soft); }
 .nav-item svg { width: 17px; height: 17px; }
 .nav-item b, .nav-item i { font-style: normal; font-size: 10px; line-height: 20px; min-width: 21px; padding: 0 6px; text-align: center; border-radius: 99px; background: var(--surface-muted); color: var(--muted); }
