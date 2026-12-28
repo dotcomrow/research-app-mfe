@@ -208,7 +208,9 @@
 .row-arrow { color: var(--faint); }
 
 .side-stack { display: flex; flex-direction: column; gap: 16px; }
-.signal-health-panel { grid-column: 1 / -1; }
+.signal-health-panel { max-width: 42rem; }
+.signal-health-panel h1 { margin: 0; font-size: 1.375rem; }
+.signal-health-panel .panel-head p { font-size: .75rem; }
 .signal-health-list { list-style: none; margin: 0; padding: 0 18px; }
 .signal-health-list li { display: flex; justify-content: space-between; align-items: baseline; gap: 10px; padding: 10px 0; font-size: 12px; }
 .signal-health-list li + li { border-top: 1px solid var(--line); }
@@ -347,7 +349,6 @@ textarea.form-control { height: 76px; padding-top: 10px; resize: vertical; }
 @media (max-width: 1120px) {
   .metrics-grid { grid-template-columns: repeat(2, 1fr); }
   .dashboard-grid { grid-template-columns: 1fr; }
-  .overview-activity:empty { display: none; }
   .side-stack { display: grid; grid-template-columns: 1fr 1fr; }
   .opportunity-grid, .source-grid, .project-grid, .report-grid { grid-template-columns: repeat(2, minmax(220px,1fr)); }
 }

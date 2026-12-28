@@ -89,6 +89,7 @@ export function mountResearchApp(element: HTMLElement, options: ResearchAppOptio
       workspaceName={options.workspaceName}
       onNotify={options.onNotify}
       onOverlayChange={setOverlayActive}
+      signalHealth={options.signalHealth}
     />,
   );
 

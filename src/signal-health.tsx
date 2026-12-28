@@ -47,7 +47,7 @@ export function SignalHealthPanel({ snapshot }: { snapshot: unknown }) {
   return <section className="panel signal-health-panel" aria-labelledby={heading}>
     <div className="panel-head">
       <div>
-        <h2 id={heading}>Signal health</h2>
+        <h1 id={heading}>Signal status</h1>
         {checkedAt && <p>Last checked <time dateTime={checkedAt.toISOString()}>{checkedAt.toLocaleString(undefined, {
           month: "short", day: "numeric", hour: "numeric", minute: "2-digit",
         })}</time></p>}
