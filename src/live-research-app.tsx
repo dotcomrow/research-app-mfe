@@ -1576,6 +1576,10 @@ export function LiveResearchApp({
         <nav className="nav-stack" aria-label="Primary navigation">
           {navigation.filter(([key]) => (key !== "result-actions" || api.resultActions) && (key !== "feedback" || api.submitFeedback)).map(([key, label, icon]) => <button className={`nav-item guided-nav-${key} ${view === key ? "active" : ""}`} onClick={() => changeView(key)} key={key}><Icon name={icon}/><span>{label}</span>{key === "sources" && numeric(selectedProject?.task_count) > 0 ? <b>{formatCount(selectedProject?.task_count)}</b> : key === "signals" && numeric(selectedProject?.artifact_count) > 0 ? <i>{formatCount(selectedProject?.artifact_count)}</i> : null}</button>)}
           {researchPreferences.guidedSetupEnabled ? <button className="nav-item guide-nav-item" onClick={openWalkthrough}><Icon name="report"/><span>Research help</span>{guidedSetup.completed || walkthroughProgress.completed ? <Icon name="check"/> : <i>{guidedSetup.stage === "workspace" ? "Guide" : "Resume"}</i>}</button> : null}
+          <a className="nav-item" href="/status">
+            <Icon name="pulse"/>
+            <span>Signal status</span>
+          </a>
         </nav>
         <div className="sidebar-actions">
           <button className={`button primary sidebar-new-research ${selectedProject ? "guided-task-action" : "guided-project-action"}`} onClick={() => { setSidebarOpen(false); selectedProject ? setTaskDialog(true) : openProjectCreation(); }}><Icon name="plus"/>{selectedProject ? "New task" : "New project"}</button>
