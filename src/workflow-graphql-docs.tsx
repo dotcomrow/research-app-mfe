@@ -25,7 +25,9 @@ export function WorkflowGraphqlDocs({ channel, workspaceId, projectId, workflowI
   workflowId?: string;
   inputField: string;
 }) {
-  const endpoint = channel === "preview" ? "research-preview.suncoast.systems" : "research.suncoast.systems";
+  const graphql = new URL("/graphql", window.location.origin);
+  const socket = new URL(graphql);
+  socket.protocol = graphql.protocol === "https:" ? "wss:" : "ws:";
   const handler = `signal-${channel}-result-actions`;
   const appSlug = channel === "preview" ? "research-preview" : "research";
   const exchangeBody = JSON.stringify({ app_slug: appSlug, request_hasura_claims: true }, null, 2);
@@ -37,7 +39,7 @@ export function WorkflowGraphqlDocs({ channel, workspaceId, projectId, workflowI
   const nodeExample = `import { randomUUID } from "node:crypto";
 import { setTimeout as wait } from "node:timers/promises";
 
-const endpoint = ${JSON.stringify(`https://${endpoint}/graphql`)};
+const endpoint = ${JSON.stringify(graphql.href)};
 const handler = ${JSON.stringify(handler)};
 const workflow = ${JSON.stringify(common, null, 2)};
 const credential = process.env.SIGNAL_INTEGRATION_CREDENTIAL;
@@ -160,7 +162,7 @@ for (let attempt = 0; attempt < 20; attempt++) {
         </li>
       </ol>
     </details>
-    <label><span>GraphQL endpoint</span><input readOnly value={`https://${endpoint}/graphql`}
+    <label><span>GraphQL endpoint</span><input readOnly value={graphql.href}
       onFocus={(event) => event.currentTarget.select()} /></label>
     <p>For an HTTPS GraphQL request, send <code>Authorization: Bearer &lt;access-token&gt;</code> and <code>Content-Type: application/json</code>. Send the GraphQL document as <code>query</code> and its variables as <code>variables</code>.</p>
     <h3>Start a run</h3>
@@ -168,7 +170,7 @@ for (let attempt = 0; attempt < 20; attempt++) {
     <pre>{variables("api-run", { idempotencyKey: "your-system-run-001", input: { [inputField]: "example" } })}</pre>
     <p>Use a fresh UUID v4 for each GraphQL operation. When retrying the same workflow invocation, keep its <code>idempotencyKey</code> and input unchanged. The mutation acknowledges the request. Its receipt returns the workflow <code>runId</code>.</p>
     <h3>Watch the operation receipt</h3>
-    <p>Use the same access token when connecting to <code>{`wss://${endpoint}/graphql`}</code> with <code>graphql-transport-ws</code>. Pass the mutation’s <code>request_id</code> as <code>requestId</code>. For an HTTPS read, use a <code>query</code> with the same receipt fields.</p>
+    <p>Use the same access token when connecting to <code>{socket.href}</code> with <code>graphql-transport-ws</code>. Pass the mutation’s <code>request_id</code> as <code>requestId</code>. For an HTTPS read, use a <code>query</code> with the same receipt fields.</p>
     <pre>{JSON.stringify({
       type: "connection_init", payload: { headers: { Authorization: "Bearer <access-token>" } },
     }, null, 2)}</pre>
